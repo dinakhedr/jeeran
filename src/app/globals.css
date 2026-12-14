@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+/*
+ * Lit windows brand. Arabic text is set 1.1x larger with a tighter line
+ * height so Arabic and English rows end up the same height (--fs, --lh).
+ */
+:root {
+  --fs: 1;
+  --lh: 1.4;
+}
+html[lang="ar"] {
+  --fs: 1.1;
+  --lh: 1.27;
+}
+
+@theme {
+  --color-indigo: #2b2d6e;
+  --color-indigo-2: #5b5e9e;
+  --color-amber: #f5b83d;
+  --color-amber-soft: #fbebc0;
+  --color-amber-ink: #5c3d00;
+  --color-amber-dark: #7a5200;
+  --color-lilac: #e9e8f2;
+  --color-lilac-2: #c9c8e6;
+  --color-ink: #191a3a;
+  --color-muted: #55577a;
+  --color-faint: #7a7c9a;
+  --color-line: #ecebf4;
+  --color-late: #c2410c;
+  --color-late-ink: #9a3412;
+  --color-red-ink: #b3261e;
+  --color-red-soft: #fce8e6;
+  --color-green-ink: #0b5e4e;
+  --color-green-soft: #eef8f4;
+  --color-green-badge: #d3efe6;
+  --color-credit: #1e8a5e;
+  --color-owner-soft: #ececf7;
+  --color-tenant-ink: #8a5a00;
+  --color-tenant-soft: #fef3dc;
+  --color-past-soft: #f4f4f7;
+  --color-past-line: #b9bacb;
+
+  --font-sans: var(--font-plex), var(--font-plex-ar), system-ui, sans-serif;
+  --font-logo-en: var(--font-unbounded), sans-serif;
+  --font-logo-ar: var(--font-almarai), sans-serif;
+
+  --text-11: calc(11px * var(--fs));
+  --text-11--line-height: var(--lh);
+  --text-12: calc(12px * var(--fs));
+  --text-12--line-height: var(--lh);
+  --text-13: calc(13px * var(--fs));
+  --text-13--line-height: var(--lh);
+  --text-14: calc(14px * var(--fs));
+  --text-14--line-height: var(--lh);
+  --text-15: calc(15px * var(--fs));
+  --text-15--line-height: var(--lh);
+  --text-16: calc(16px * var(--fs));
+  --text-16--line-height: var(--lh);
+  --text-17: calc(17px * var(--fs));
+  --text-17--line-height: var(--lh);
+  --text-18: calc(18px * var(--fs));
+  --text-18--line-height: 1.2;
+  --text-19: calc(19px * var(--fs));
+  --text-19--line-height: 1.2;
+  --text-20: calc(20px * var(--fs));
+  --text-20--line-height: 1.2;
+  --text-22: calc(22px * var(--fs));
+  --text-22--line-height: 1.2;
+  --text-24: calc(24px * var(--fs));
+  --text-24--line-height: 1.2;
+  --text-32: calc(32px * var(--fs));
+  --text-32--line-height: 1.2;
+  --text-38: calc(38px * var(--fs));
+  --text-38--line-height: 1.1;
+}
+
+@layer base {
+  html[lang="ar"] body {
+    font-family: var(--font-plex-ar), var(--font-plex), system-ui, sans-serif;
+  }
+
+  body {
+    background: var(--color-lilac);
+    color: var(--color-ink);
+    line-height: var(--lh);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* No label, button or link ever wraps to a second line. */
+  button,
+  a,
+  label {
+    white-space: nowrap;
+  }
+
+  a {
+    color: var(--color-indigo);
+  }
+
+  input::placeholder {
+    color: #8a8ca8;
+  }
+}
