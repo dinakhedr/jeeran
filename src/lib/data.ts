@@ -64,8 +64,8 @@ const iso = (d: unknown) => (d instanceof Date ? d.toISOString().slice(0, 10) : 
 export async function listBuildings(): Promise<Building[]> {
   const rows = await sql`
     select b.id, b.name_ar, b.name_en, b.currency, b.instapay_link, b.is_default, b.dues_start,
-           (select count(*) from flats f where f.building_id = b.id)::int as flat_count
-    from buildings b where not b.archived
+           (select count(*) from jeeran.flats f where f.building_id = b.id)::int as flat_count
+    from jeeran.buildings b where not b.archived
     order by b.is_default desc, b.name_en`;
   return rows.map((r) => ({
     id: r.id,
@@ -89,20 +89,20 @@ type Loaded = Awaited<ReturnType<typeof loadLedger>>;
 async function loadLedger(buildingId: string) {
   const [flats, statuses, overrides, feeTypes, rates, payments, credits, owners, tenants] = await Promise.all([
     sql`select f.id, f.number, fl.level, fl.name_ar, fl.name_en
-        from flats f join floors fl on fl.id = f.floor_id
+        from jeeran.flats f join jeeran.floors fl on fl.id = f.floor_id
         where f.building_id = ${buildingId} order by fl.level, f.number`,
-    sql`select s.flat_id, s.status, s.valid_from from flat_statuses s join flats f on f.id = s.flat_id where f.building_id = ${buildingId}`,
-    sql`select o.flat_id, o.fee_type_id, o.rule from flat_fee_overrides o join flats f on f.id = o.flat_id where f.building_id = ${buildingId}`,
-    sql`select id, paying_statuses from fee_types where building_id = ${buildingId} and active and kind = 'regular'`,
-    sql`select r.fee_type_id, r.amount, r.unit, r.effective_from from fee_rates r join fee_types t on t.id = r.fee_type_id where t.building_id = ${buildingId}`,
-    sql`select flat_id, fee_type_id, paid_on, amount, covers_from, covers_to from payments
+    sql`select s.flat_id, s.status, s.valid_from from jeeran.flat_statuses s join jeeran.flats f on f.id = s.flat_id where f.building_id = ${buildingId}`,
+    sql`select o.flat_id, o.fee_type_id, o.rule from jeeran.flat_fee_overrides o join jeeran.flats f on f.id = o.flat_id where f.building_id = ${buildingId}`,
+    sql`select id, paying_statuses from jeeran.fee_types where building_id = ${buildingId} and active and kind = 'regular'`,
+    sql`select r.fee_type_id, r.amount, r.unit, r.effective_from from jeeran.fee_rates r join jeeran.fee_types t on t.id = r.fee_type_id where t.building_id = ${buildingId}`,
+    sql`select flat_id, fee_type_id, paid_on, amount, covers_from, covers_to from jeeran.payments
         where building_id = ${buildingId} and status = 'confirmed' and flat_id is not null`,
-    sql`select c.flat_id, c.amount from flat_credits c join flats f on f.id = c.flat_id where f.building_id = ${buildingId}`,
+    sql`select c.flat_id, c.amount from jeeran.flat_credits c join jeeran.flats f on f.id = c.flat_id where f.building_id = ${buildingId}`,
     sql`select o.flat_id, c.name, c.phone, c.other_phones, o.start_date, o.end_date
-        from ownerships o join contacts c on c.id = o.contact_id join flats f on f.id = o.flat_id
+        from jeeran.ownerships o join jeeran.contacts c on c.id = o.contact_id join jeeran.flats f on f.id = o.flat_id
         where f.building_id = ${buildingId} and o.end_date is null`,
     sql`select t.flat_id, c.name, c.phone, c.other_phones, t.start_date, t.end_date
-        from tenancies t join contacts c on c.id = t.contact_id join flats f on f.id = t.flat_id
+        from jeeran.tenancies t join jeeran.contacts c on c.id = t.contact_id join jeeran.flats f on f.id = t.flat_id
         where f.building_id = ${buildingId} order by t.end_date nulls first, t.start_date desc`,
   ]);
   return { flats, statuses, overrides, feeTypes, rates, payments, credits, owners, tenants };
@@ -182,14 +182,14 @@ export async function getOverview(b: Building, viewMonth: Month, upTo: Month) {
   const from = `${yearOf(viewMonth)}-${String((viewMonth % 12) + 1).padStart(2, "0")}-01`;
   const [[totals], [monthTotals], flats] = await Promise.all([
     sql`select
-          (select opening_balance from buildings where id = ${b.id})
-          + coalesce((select sum(amount) from payments where building_id = ${b.id} and status = 'confirmed'), 0)
-          - coalesce((select sum(amount) from expenses where building_id = ${b.id}), 0)
-          + coalesce((select sum(amount) from balance_adjustments where building_id = ${b.id}), 0) as balance`,
+          (select opening_balance from jeeran.buildings where id = ${b.id})
+          + coalesce((select sum(amount) from jeeran.payments where building_id = ${b.id} and status = 'confirmed'), 0)
+          - coalesce((select sum(amount) from jeeran.expenses where building_id = ${b.id}), 0)
+          + coalesce((select sum(amount) from jeeran.balance_adjustments where building_id = ${b.id}), 0) as balance`,
     sql`select
-          coalesce((select sum(amount) from payments where building_id = ${b.id} and status = 'confirmed'
+          coalesce((select sum(amount) from jeeran.payments where building_id = ${b.id} and status = 'confirmed'
                     and paid_on >= ${from}::date and paid_on < (${from}::date + interval '1 month')), 0) as collected,
-          coalesce((select sum(amount) from expenses where building_id = ${b.id}
+          coalesce((select sum(amount) from jeeran.expenses where building_id = ${b.id}
                     and spent_on >= ${from}::date and spent_on < (${from}::date + interval '1 month')), 0) as spent`,
     getFlatSummaries(b, upTo),
   ]);
@@ -210,7 +210,7 @@ export async function getFlatDetail(b: Building, number: number, upTo: Month) {
   if (!f) return null;
   const l = flatLedger(d, f.id, b.duesStart, upTo);
   const owner = d.owners.find((o) => o.flat_id === f.id);
-  const labels = await sql`select year, label from flat_year_labels where flat_id = ${f.id}`;
+  const labels = await sql`select year, label from jeeran.flat_year_labels where flat_id = ${f.id}`;
 
   // Year by year: ledger years show the dues months; older years show the
   // months the sheet's payments covered.
@@ -278,7 +278,7 @@ export async function getFlatDetail(b: Building, number: number, upTo: Month) {
 export async function getExpenses(b: Building, year: number) {
   const rows = await sql`
     select e.id, e.spent_on, e.amount, e.description, c.name_ar, c.name_en
-    from expenses e left join expense_categories c on c.id = e.category_id
+    from jeeran.expenses e left join jeeran.expense_categories c on c.id = e.category_id
     where e.building_id = ${b.id} and e.spent_on >= ${`${year}-01-01`}::date and e.spent_on < ${`${year + 1}-01-01`}::date
     order by e.spent_on desc, e.amount desc`;
   return rows.map((r) => ({
@@ -294,7 +294,7 @@ export async function getExpenses(b: Building, year: number) {
 export async function getPayments(b: Building, year: number) {
   const rows = await sql`
     select p.id, p.paid_on, p.amount, p.method, p.note, p.fee_type_id, f.number
-    from payments p left join flats f on f.id = p.flat_id
+    from jeeran.payments p left join jeeran.flats f on f.id = p.flat_id
     where p.building_id = ${b.id} and p.status = 'confirmed'
       and p.paid_on >= ${`${year}-01-01`}::date and p.paid_on < ${`${year + 1}-01-01`}::date
     order by p.paid_on desc, f.number`;
@@ -311,8 +311,8 @@ export async function getPayments(b: Building, year: number) {
 export async function getYearRange(b: Building): Promise<number[]> {
   const [r] = await sql`
     select extract(year from least(
-             coalesce((select min(paid_on) from payments where building_id = ${b.id}), now()),
-             coalesce((select min(spent_on) from expenses where building_id = ${b.id}), now())))::int as first`;
+             coalesce((select min(paid_on) from jeeran.payments where building_id = ${b.id}), now()),
+             coalesce((select min(spent_on) from jeeran.expenses where building_id = ${b.id}), now())))::int as first`;
   const last = yearOf(currentMonth());
   const out: number[] = [];
   for (let y = last; y >= Number(r.first); y--) out.push(y);

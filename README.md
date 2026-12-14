@@ -11,9 +11,11 @@ the real balance.
 
 Next.js 16 (App Router) · Tailwind CSS 4 · Supabase (Postgres + Google sign-in) · Vercel.
 
-The app talks to Postgres only from the server (`src/lib/db.ts`). Row level
-security is on for every table with no policies, so Supabase's public API keys
-can read nothing.
+All tables live in their own `jeeran` schema, so the Supabase project can be
+shared with other apps. The app talks to Postgres only from the server
+(`src/lib/db.ts`); the schema is not exposed through the Supabase API, the API
+roles have no rights on it, and row level security is on for every table with
+no policies (denied by default). No service-role key is used.
 
 ## What is in milestone 1
 
@@ -41,7 +43,7 @@ earlier years are shown as history.
 ```bash
 npm install
 cp .env.example .env.local   # fill in DATABASE_URL, or use DEV_ADMIN_BYPASS=1 with a local Postgres
-psql "$DATABASE_URL" -f supabase/migrations/20261214000000_init.sql
+for f in supabase/migrations/*.sql; do psql "$DATABASE_URL" -f "$f"; done
 npm run import:sheet -- /path/to/workbook.xlsx
 npm run dev
 ```
