@@ -1,0 +1,320 @@
+import "server-only";
+import { sql } from "./db";
+import {
+  allocate,
+  charges,
+  fromCents,
+  month,
+  monthFromDate,
+  toCents,
+  yearOf,
+  type Month,
+  type MonthState,
+  type Override,
+  type Rate,
+  type Status,
+  type StatusChange,
+} from "./ledger";
+
+export type Building = {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  currency: string;
+  instapayLink: string | null;
+  isDefault: boolean;
+  duesStart: Month;
+  flatCount: number;
+};
+
+export type Person = { name: string; phone: string | null; otherPhones: string | null; start: string | null; end: string | null };
+
+export type FlatSummary = {
+  id: string;
+  number: number;
+  floorLevel: number;
+  floorAr: string;
+  floorEn: string;
+  status: Status | null;
+  unpaid: number;
+  credit: number;
+  paidThrough: Month | null;
+  charged: boolean; // owes dues in the tracked period
+  owner: Person | null;
+  tenants: Person[];
+};
+
+export type YearHistory = {
+  year: number;
+  due: number; // what the fee asked for that year (for a paying flat)
+  paid: number;
+  months: { month: Month; due: number; paid: number; charged: boolean }[];
+};
+
+/** Current month in Cairo. */
+export function currentMonth(now = new Date()): Month {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit" }).formatToParts(now);
+  const y = Number(parts.find((p) => p.type === "year")!.value);
+  const m = Number(parts.find((p) => p.type === "month")!.value);
+  return month(y, m);
+}
+
+const iso = (d: unknown) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d));
+
+export async function listBuildings(): Promise<Building[]> {
+  const rows = await sql`
+    select b.id, b.name_ar, b.name_en, b.currency, b.instapay_link, b.is_default, b.dues_start,
+           (select count(*) from flats f where f.building_id = b.id)::int as flat_count
+    from buildings b where not b.archived
+    order by b.is_default desc, b.name_en`;
+  return rows.map((r) => ({
+    id: r.id,
+    nameAr: r.name_ar,
+    nameEn: r.name_en,
+    currency: r.currency,
+    instapayLink: r.instapay_link,
+    isDefault: r.is_default,
+    duesStart: monthFromDate(iso(r.dues_start)),
+    flatCount: r.flat_count,
+  }));
+}
+
+export async function getBuilding(id?: string): Promise<Building | null> {
+  const all = await listBuildings();
+  return (id && all.find((b) => b.id === id)) || all[0] || null;
+}
+
+type Loaded = Awaited<ReturnType<typeof loadLedger>>;
+
+async function loadLedger(buildingId: string) {
+  const [flats, statuses, overrides, feeTypes, rates, payments, credits, owners, tenants] = await Promise.all([
+    sql`select f.id, f.number, fl.level, fl.name_ar, fl.name_en
+        from flats f join floors fl on fl.id = f.floor_id
+        where f.building_id = ${buildingId} order by fl.level, f.number`,
+    sql`select s.flat_id, s.status, s.valid_from from flat_statuses s join flats f on f.id = s.flat_id where f.building_id = ${buildingId}`,
+    sql`select o.flat_id, o.fee_type_id, o.rule from flat_fee_overrides o join flats f on f.id = o.flat_id where f.building_id = ${buildingId}`,
+    sql`select id, paying_statuses from fee_types where building_id = ${buildingId} and active and kind = 'regular'`,
+    sql`select r.fee_type_id, r.amount, r.unit, r.effective_from from fee_rates r join fee_types t on t.id = r.fee_type_id where t.building_id = ${buildingId}`,
+    sql`select flat_id, fee_type_id, paid_on, amount, covers_from, covers_to from payments
+        where building_id = ${buildingId} and status = 'confirmed' and flat_id is not null`,
+    sql`select c.flat_id, c.amount from flat_credits c join flats f on f.id = c.flat_id where f.building_id = ${buildingId}`,
+    sql`select o.flat_id, c.name, c.phone, c.other_phones, o.start_date, o.end_date
+        from ownerships o join contacts c on c.id = o.contact_id join flats f on f.id = o.flat_id
+        where f.building_id = ${buildingId} and o.end_date is null`,
+    sql`select t.flat_id, c.name, c.phone, c.other_phones, t.start_date, t.end_date
+        from tenancies t join contacts c on c.id = t.contact_id join flats f on f.id = t.flat_id
+        where f.building_id = ${buildingId} order by t.end_date nulls first, t.start_date desc`,
+  ]);
+  return { flats, statuses, overrides, feeTypes, rates, payments, credits, owners, tenants };
+}
+
+const parseArray = (v: unknown): Status[] =>
+  Array.isArray(v) ? (v as Status[]) : String(v).replace(/[{}]/g, "").split(",").filter(Boolean) as Status[];
+
+function person(r: Record<string, unknown>): Person {
+  return {
+    name: String(r.name),
+    phone: (r.phone as string) ?? null,
+    otherPhones: (r.other_phones as string) ?? null,
+    start: r.start_date ? iso(r.start_date) : null,
+    end: r.end_date ? iso(r.end_date) : null,
+  };
+}
+
+/** Dues for one flat across every regular fee type, from dues start to `upTo`. */
+function flatLedger(d: Loaded, flatId: string, duesStart: Month, upTo: Month) {
+  const statuses: StatusChange[] = d.statuses
+    .filter((s) => s.flat_id === flatId)
+    .map((s) => ({ status: s.status as Status, from: monthFromDate(iso(s.valid_from)) }));
+  const states: MonthState[] = [];
+  let unpaid = 0;
+  let credit = 0;
+  let paidThrough: Month | null = null;
+  for (const fee of d.feeTypes) {
+    const rates: Rate[] = d.rates
+      .filter((r) => r.fee_type_id === fee.id)
+      .map((r) => ({ amount: Number(r.amount), unit: r.unit, effectiveFrom: monthFromDate(iso(r.effective_from)) }));
+    const override = (d.overrides.find((o) => o.flat_id === flatId && o.fee_type_id === fee.id)?.rule ?? null) as Override;
+    const list = charges({ rates, statuses, payingStatuses: parseArray(fee.paying_statuses), override, from: duesStart, to: upTo });
+    const paid = d.payments
+      .filter((p) => p.flat_id === flatId && p.fee_type_id === fee.id && monthFromDate(iso(p.paid_on)) >= duesStart)
+      .reduce((s, p) => s + toCents(p.amount), 0);
+    const a = allocate(list, paid);
+    states.push(...a.months);
+    unpaid += a.unpaidCents;
+    credit += a.creditCents;
+    paidThrough = paidThrough === null ? a.paidThrough : a.paidThrough === null ? paidThrough : Math.min(paidThrough, a.paidThrough);
+  }
+  credit += d.credits.filter((c) => c.flat_id === flatId).reduce((s, c) => s + toCents(c.amount), 0);
+  // Before dues start, "paid through" comes from the months the old payments covered.
+  if (paidThrough === null) {
+    const covered = d.payments
+      .filter((p) => p.flat_id === flatId && p.covers_to && monthFromDate(iso(p.covers_to)) < duesStart)
+      .map((p) => monthFromDate(iso(p.covers_to)));
+    if (covered.length) paidThrough = Math.max(...covered);
+  }
+  return { states, unpaid: fromCents(unpaid), credit: fromCents(credit), paidThrough, statuses };
+}
+
+export async function getFlatSummaries(b: Building, upTo: Month): Promise<FlatSummary[]> {
+  const d = await loadLedger(b.id);
+  return d.flats.map((f) => {
+    const l = flatLedger(d, f.id, b.duesStart, upTo);
+    const owner = d.owners.find((o) => o.flat_id === f.id);
+    return {
+      id: f.id,
+      number: f.number,
+      floorLevel: f.level,
+      floorAr: f.name_ar,
+      floorEn: f.name_en,
+      status: l.statuses.length ? l.statuses.reduce((a, c) => (c.from > a.from ? c : a)).status : null,
+      unpaid: l.unpaid,
+      credit: l.credit,
+      paidThrough: l.paidThrough,
+      charged: l.states.length > 0,
+      owner: owner ? person(owner) : null,
+      tenants: d.tenants.filter((t) => t.flat_id === f.id).map(person),
+    };
+  });
+}
+
+export async function getOverview(b: Building, viewMonth: Month, upTo: Month) {
+  const from = `${yearOf(viewMonth)}-${String((viewMonth % 12) + 1).padStart(2, "0")}-01`;
+  const [[totals], [monthTotals], flats] = await Promise.all([
+    sql`select
+          (select opening_balance from buildings where id = ${b.id})
+          + coalesce((select sum(amount) from payments where building_id = ${b.id} and status = 'confirmed'), 0)
+          - coalesce((select sum(amount) from expenses where building_id = ${b.id}), 0)
+          + coalesce((select sum(amount) from balance_adjustments where building_id = ${b.id}), 0) as balance`,
+    sql`select
+          coalesce((select sum(amount) from payments where building_id = ${b.id} and status = 'confirmed'
+                    and paid_on >= ${from}::date and paid_on < (${from}::date + interval '1 month')), 0) as collected,
+          coalesce((select sum(amount) from expenses where building_id = ${b.id}
+                    and spent_on >= ${from}::date and spent_on < (${from}::date + interval '1 month')), 0) as spent`,
+    getFlatSummaries(b, upTo),
+  ]);
+  const behind = flats.filter((f) => f.unpaid > 0.004).sort((a, b) => b.unpaid - a.unpaid || a.number - b.number);
+  return {
+    balance: Number(totals.balance),
+    collected: Number(monthTotals.collected),
+    spent: Number(monthTotals.spent),
+    unpaidTotal: behind.reduce((s, f) => s + f.unpaid, 0),
+    creditTotal: flats.reduce((s, f) => s + f.credit, 0),
+    behind,
+  };
+}
+
+export async function getFlatDetail(b: Building, number: number, upTo: Month) {
+  const d = await loadLedger(b.id);
+  const f = d.flats.find((x) => x.number === number);
+  if (!f) return null;
+  const l = flatLedger(d, f.id, b.duesStart, upTo);
+  const owner = d.owners.find((o) => o.flat_id === f.id);
+  const labels = await sql`select year, label from flat_year_labels where flat_id = ${f.id}`;
+
+  // Year by year: ledger years show the dues months; older years show the
+  // months the sheet's payments covered.
+  const years: YearHistory[] = [];
+  const firstYear = Math.min(
+    yearOf(b.duesStart),
+    ...d.payments.filter((p) => p.flat_id === f.id).map((p) => Number(iso(p.paid_on).slice(0, 4))),
+  );
+  const fee = d.feeTypes[0];
+  const rates: Rate[] = fee
+    ? d.rates.filter((r) => r.fee_type_id === fee.id).map((r) => ({ amount: Number(r.amount), unit: r.unit, effectiveFrom: monthFromDate(iso(r.effective_from)) }))
+    : [];
+  for (let y = yearOf(upTo); y >= firstYear; y--) {
+    const months: YearHistory["months"] = [];
+    let due = 0;
+    let paid = 0;
+    if (y >= yearOf(b.duesStart)) {
+      for (let m = month(y, 1); m <= month(y, 12); m++) {
+        const s = l.states.filter((x) => x.month === m);
+        const md = s.reduce((a, x) => a + x.dueCents, 0) / 100;
+        const mp = s.reduce((a, x) => a + x.paidCents, 0) / 100;
+        months.push({ month: m, due: md, paid: mp, charged: s.length > 0 });
+        due += md;
+        paid += mp;
+      }
+    } else {
+      // Dues only: special payments (fee_type_id null) are not maintenance.
+      const yearPays = d.payments.filter(
+        (p) => p.flat_id === f.id && p.fee_type_id !== null && iso(p.paid_on).startsWith(String(y)),
+      );
+      paid = yearPays.reduce((s, p) => s + Number(p.amount), 0);
+      for (let m = month(y, 1); m <= month(y, 12); m++) {
+        const all = charges({ rates, statuses: [{ status: "owner", from: m }], payingStatuses: ["owner"], override: null, from: m, to: m });
+        const share = all.length ? all[0].cents / 100 : 0;
+        due += share;
+        const covering = yearPays.filter(
+          (p) => p.covers_from && monthFromDate(iso(p.covers_from)) <= m && monthFromDate(iso(p.covers_to)) >= m,
+        );
+        const mp = covering.reduce((s, p) => {
+          const span = monthFromDate(iso(p.covers_to)) - monthFromDate(iso(p.covers_from)) + 1;
+          return s + Number(p.amount) / span;
+        }, 0);
+        months.push({ month: m, due: share, paid: Math.round(mp * 100) / 100, charged: true });
+      }
+    }
+    years.push({ year: y, due: Math.round(due * 100) / 100, paid: Math.round(paid * 100) / 100, months });
+  }
+
+  return {
+    id: f.id,
+    number: f.number,
+    floorAr: f.name_ar as string,
+    floorEn: f.name_en as string,
+    status: l.statuses.length ? l.statuses.reduce((a, c) => (c.from > a.from ? c : a)).status : null,
+    unpaid: l.unpaid,
+    credit: l.credit,
+    paidThrough: l.paidThrough,
+    owner: owner ? person(owner) : null,
+    tenants: d.tenants.filter((t) => t.flat_id === f.id).map(person),
+    years,
+    labels: new Map(labels.map((r) => [Number(r.year), String(r.label)])),
+  };
+}
+
+export async function getExpenses(b: Building, year: number) {
+  const rows = await sql`
+    select e.id, e.spent_on, e.amount, e.description, c.name_ar, c.name_en
+    from expenses e left join expense_categories c on c.id = e.category_id
+    where e.building_id = ${b.id} and e.spent_on >= ${`${year}-01-01`}::date and e.spent_on < ${`${year + 1}-01-01`}::date
+    order by e.spent_on desc, e.amount desc`;
+  return rows.map((r) => ({
+    id: r.id as string,
+    month: monthFromDate(iso(r.spent_on)),
+    amount: Number(r.amount),
+    description: r.description as string,
+    categoryAr: (r.name_ar as string) ?? "",
+    categoryEn: (r.name_en as string) ?? "",
+  }));
+}
+
+export async function getPayments(b: Building, year: number) {
+  const rows = await sql`
+    select p.id, p.paid_on, p.amount, p.method, p.note, p.fee_type_id, f.number
+    from payments p left join flats f on f.id = p.flat_id
+    where p.building_id = ${b.id} and p.status = 'confirmed'
+      and p.paid_on >= ${`${year}-01-01`}::date and p.paid_on < ${`${year + 1}-01-01`}::date
+    order by p.paid_on desc, f.number`;
+  return rows.map((r) => ({
+    id: r.id as string,
+    month: monthFromDate(iso(r.paid_on)),
+    amount: Number(r.amount),
+    flat: r.number as number | null,
+    special: r.fee_type_id === null,
+    note: (r.note as string) ?? null,
+  }));
+}
+
+export async function getYearRange(b: Building): Promise<number[]> {
+  const [r] = await sql`
+    select extract(year from least(
+             coalesce((select min(paid_on) from payments where building_id = ${b.id}), now()),
+             coalesce((select min(spent_on) from expenses where building_id = ${b.id}), now())))::int as first`;
+  const last = yearOf(currentMonth());
+  const out: number[] = [];
+  for (let y = last; y >= Number(r.first); y--) out.push(y);
+  return out;
+}
