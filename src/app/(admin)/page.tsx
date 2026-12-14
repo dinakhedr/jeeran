@@ -5,7 +5,7 @@ import { LangSwitch } from "@/components/LangSwitch";
 import { Money } from "@/components/Money";
 import { getAdmin } from "@/lib/auth";
 import { currentBuilding } from "@/lib/building";
-import { currentMonth, getOverview } from "@/lib/data";
+import { currentMonth, getOverview, getPendingClaims } from "@/lib/data";
 import { money, monthLabel } from "@/lib/format";
 import { getI18n } from "@/lib/i18n";
 import { monthFromDate, monthNumber, yearOf, type Month } from "@/lib/ledger";
@@ -19,7 +19,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const { m } = await searchParams;
   let view = typeof m === "string" && /^\d{4}-\d{2}$/.test(m) ? monthFromDate(`${m}-01`) : now;
   if (view > now) view = now;
-  const o = await getOverview(building, view, now);
+  const [o, claims] = await Promise.all([getOverview(building, view, now), getPendingClaims(building)]);
   const name = locale === "ar" ? building.nameAr : building.nameEn;
   const floor = (f: { floorAr: string; floorEn: string }) => (locale === "ar" ? f.floorAr : f.floorEn);
 
@@ -74,6 +74,24 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
         {stat(t.spent, o.spent, "text-indigo")}
         {stat(t.unpaidDues, o.unpaidTotal, "text-late-ink", 1.4)}
       </div>
+
+      {claims.length > 0 && (
+        <Link href="/payments" className="flex items-center gap-3 rounded-[18px] bg-amber-soft px-4 py-3 no-underline">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber text-16 font-bold text-indigo">
+            {claims.length}
+          </span>
+          <span className="flex min-w-0 grow flex-col">
+            <span className="truncate text-15 font-bold text-indigo">{t.instapayToConfirm}</span>
+            <span className="truncate text-13 text-muted">
+              {claims
+                .slice(0, 2)
+                .map((c) => `${t.flatN(c.flat)} · ${money(c.amount, t, locale)}`)
+                .join(" · ")}
+            </span>
+          </span>
+          <span className="shrink-0 rounded-xl bg-indigo px-3 py-2 text-13 font-bold text-white">{t.review}</span>
+        </Link>
+      )}
 
       <section className="flex flex-col rounded-[18px] bg-white px-4 pt-3.5 pb-1">
         <div className="flex items-center justify-between pb-1.5">

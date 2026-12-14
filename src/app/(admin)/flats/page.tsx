@@ -59,6 +59,12 @@ export default async function FlatsPage({ searchParams }: PageProps<"/flats">) {
   return (
     <>
       <ScreenHeader title={t.flats} subtitle={t.buildingFlatsCount(name, flats.length)}>
+        <Link
+          href="/codes"
+          className="flex h-10 shrink-0 items-center rounded-xl bg-white px-3 text-14 font-bold whitespace-nowrap text-indigo no-underline"
+        >
+          {t.accessCodes}
+        </Link>
         <LangSwitch locale={locale} t={t} />
       </ScreenHeader>
       <div className="flex gap-2 overflow-x-auto">

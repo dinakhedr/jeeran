@@ -66,7 +66,22 @@ export async function recordPayment(_: FormState, form: FormData): Promise<FormS
 export async function deletePayment(form: FormData) {
   const b = await context();
   const id = parseId(form.get("id"));
-  if (id) await sql`delete from jeeran.payments where id = ${id} and building_id = ${b.id} and source = 'app'`;
+  if (id) await sql`delete from jeeran.payments where id = ${id} and building_id = ${b.id} and source in ('app', 'resident')`;
+  done();
+  const back = String(form.get("back") ?? "");
+  redirect(/^\/(?![\/\\])/.test(back) ? back : "/payments");
+}
+
+/** An "I've paid" from a resident: confirming counts it; rejecting keeps it out of the accounts. */
+export async function reviewClaim(form: FormData) {
+  const b = await context();
+  const id = parseId(form.get("id"));
+  const decision = oneOf(form.get("decision"), ["confirm", "reject"] as const);
+  if (id && decision) {
+    await sql`
+      update jeeran.payments set status = ${decision === "confirm" ? "confirmed" : "rejected"}
+      where id = ${id} and building_id = ${b.id} and status = 'pending'`;
+  }
   done();
   const back = String(form.get("back") ?? "");
   redirect(/^\/(?![\/\\])/.test(back) ? back : "/payments");
