@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { chooseBuilding, signOut } from "@/app/actions";
+import { ChevronForward } from "@/components/Icons";
 import { LangSwitch } from "@/components/LangSwitch";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { requireAdmin } from "@/lib/auth";
@@ -31,6 +33,16 @@ export default async function MorePage() {
             </button>
           </form>
         ))}
+      </section>
+
+      <section className={card}>
+        <Link href="/fees" className="flex items-center gap-2.5 py-2.5 text-ink no-underline">
+          <span className="flex min-w-0 grow flex-col">
+            <span className="truncate text-16 font-bold text-indigo">{t.feesAndFunds}</span>
+            <span className="truncate text-12 text-muted">{t.feeTypesSubtitle}</span>
+          </span>
+          <ChevronForward color="#7A7C9A" />
+        </Link>
       </section>
 
       <section className={card}>

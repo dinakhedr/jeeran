@@ -111,3 +111,30 @@ export function allocate(chargeList: Charge[], paidCents: number): Allocation {
   }
   return { months, unpaidCents, creditCents: pool, paidThrough };
 }
+
+export type PayMonthLike = { month: Month; dueCents: number; paidCents: number; charged: boolean };
+
+/** Months that still owe something, oldest first. */
+export function openMonths(months: PayMonthLike[]): Month[] {
+  return months.filter((m) => m.charged && m.paidCents < m.dueCents).map((m) => m.month).sort((a, b) => a - b);
+}
+
+/**
+ * Payments settle the oldest unpaid month first, so choosing a month also
+ * chooses every unpaid month before it. Tapping the last chosen month
+ * steps back one month.
+ */
+export function toggleThrough(months: PayMonthLike[], through: Month | null, tapped: Month): Month | null {
+  const open = openMonths(months);
+  if (!open.includes(tapped)) return through;
+  if (tapped === through) {
+    const i = open.indexOf(tapped);
+    return i > 0 ? open[i - 1] : null;
+  }
+  return tapped;
+}
+
+export function selectedCents(months: PayMonthLike[], through: Month | null): number {
+  if (through === null) return 0;
+  return months.filter((m) => m.charged && m.month <= through).reduce((s, m) => s + Math.max(0, m.dueCents - m.paidCents), 0);
+}

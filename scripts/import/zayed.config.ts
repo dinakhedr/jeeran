@@ -40,6 +40,12 @@ export const zayed = {
   confirmedBalance: { amount: 900, adjustmentOn: "2024-01-01", reason: "Difference between the 2023 closing and 2024 opening balances in the sheet" },
 };
 
+// Recurring expenses tracked month by month from `startsOn`. Older months stay
+// as plain expenses (the rate was different then).
+export const recurring = [
+  { match: "تنظيف السلم", description: "أجر تنظيف السلم", category: "cleaning", unitAmount: 100, unit: "week" as const, defaultUnits: 4, payDay: null, startsOn: "2026-01-01" },
+];
+
 export const categories = [
   { key: "cleaning", ar: "نظافة", en: "Cleaning", match: ["تنظيف"] },
   { key: "electrical", ar: "كهرباء وإضاءة", en: "Electrical and lighting", match: ["لمب", "كشاف", "كهرب"] },

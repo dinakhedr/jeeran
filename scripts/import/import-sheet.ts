@@ -11,7 +11,7 @@
 import "dotenv/config";
 import postgres from "postgres";
 import { parseWorkbook, type SheetYear } from "./parse-sheet.ts";
-import { categories, categoryFor, FLOOR_NAMES, zayed } from "./zayed.config.ts";
+import { categories, categoryFor, FLOOR_NAMES, recurring, zayed } from "./zayed.config.ts";
 
 const [path, ...flags] = process.argv.slice(2);
 if (!path) {
@@ -155,11 +155,23 @@ async function main() {
       const [row] = await tx`insert into jeeran.expense_categories (building_id, key, name_ar, name_en) values (${bid}, ${c.key}, ${c.ar}, ${c.en}) returning id`;
       catIds.set(c.key, row.id);
     }
+    const recurringIds = new Map<string, string>();
+    for (const r of recurring) {
+      const [row] = await tx`
+        insert into jeeran.recurring_expenses (building_id, category_id, fee_type_id, description, unit_amount, unit, default_units, pay_day, starts_on)
+        values (${bid}, ${catIds.get(r.category)!}, ${fee.id}, ${r.description}, ${r.unitAmount}, ${r.unit}, ${r.defaultUnits}, ${r.payDay}, ${r.startsOn})
+        returning id`;
+      recurringIds.set(r.match, row.id);
+    }
     for (const y of years) {
       for (const e of y.expenses) {
+        const on = ymd(y.year, e.month);
+        const r = recurring.find((x) => e.description.includes(x.match) && on >= x.startsOn);
+        const units = r && e.amount % r.unitAmount === 0 ? e.amount / r.unitAmount : null;
         await tx`
-          insert into jeeran.expenses (building_id, category_id, spent_on, amount, description, source)
-          values (${bid}, ${catIds.get(categoryFor(e.description))!}, ${ymd(y.year, e.month)}, ${e.amount}, ${e.description}, 'import')`;
+          insert into jeeran.expenses (building_id, category_id, fee_type_id, spent_on, amount, description, source, recurring_id, for_month, units)
+          values (${bid}, ${catIds.get(categoryFor(e.description))!}, ${fee.id}, ${on}, ${e.amount}, ${e.description}, 'import',
+                  ${r ? recurringIds.get(r.match)! : null}, ${r ? on : null}, ${units})`;
       }
     }
 
