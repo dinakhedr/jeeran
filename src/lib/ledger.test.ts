@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allocate, charges, month, monthlyShareCents, type Rate } from "./ledger";
+import { allocate, charges, month, monthlyShareCents, openMonths, selectedCents, toggleThrough, type Rate } from "./ledger";
 
 const rates: Rate[] = [
   { amount: 100, unit: "quarter", effectiveFrom: month(2025, 1) },
@@ -63,5 +63,31 @@ describe("allocate", () => {
     const a = allocate(year, 0);
     expect(a.paidThrough).toBeNull();
     expect(a.unpaidCents).toBe(40000);
+  });
+});
+
+describe("record payment month picking", () => {
+  const ms = [
+    { month: month(2026, 1), dueCents: 3333, paidCents: 3333, charged: true },
+    { month: month(2026, 2), dueCents: 3333, paidCents: 1000, charged: true },
+    { month: month(2026, 3), dueCents: 3334, paidCents: 0, charged: true },
+    { month: month(2026, 4), dueCents: 0, paidCents: 0, charged: false },
+    { month: month(2026, 5), dueCents: 3333, paidCents: 0, charged: true },
+  ];
+  it("lists open months oldest first", () => {
+    expect(openMonths(ms)).toEqual([month(2026, 2), month(2026, 3), month(2026, 5)]);
+  });
+  it("choosing a later month takes the earlier unpaid ones too", () => {
+    const t = toggleThrough(ms, null, month(2026, 5));
+    expect(t).toBe(month(2026, 5));
+    expect(selectedCents(ms, t)).toBe(2333 + 3334 + 3333);
+  });
+  it("tapping the last chosen month steps back", () => {
+    expect(toggleThrough(ms, month(2026, 5), month(2026, 5))).toBe(month(2026, 3));
+    expect(toggleThrough(ms, month(2026, 2), month(2026, 2))).toBe(null);
+  });
+  it("ignores paid and uncharged months", () => {
+    expect(toggleThrough(ms, month(2026, 3), month(2026, 1))).toBe(month(2026, 3));
+    expect(toggleThrough(ms, month(2026, 3), month(2026, 4))).toBe(month(2026, 3));
   });
 });

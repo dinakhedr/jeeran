@@ -5,6 +5,7 @@ import {
   charges,
   fromCents,
   month,
+  statusAt,
   monthFromDate,
   toCents,
   yearOf,
@@ -317,4 +318,290 @@ export async function getYearRange(b: Building): Promise<number[]> {
   const out: number[] = [];
   for (let y = last; y >= Number(r.first); y--) out.push(y);
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Milestone 2: record payments, expenses, fees.
+
+/** Today's date in Cairo, YYYY-MM-DD. */
+export function todayCairo(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+export type FeeTypeLite = { id: string; nameAr: string; nameEn: string; kind: string };
+
+export async function listFeeTypes(buildingId: string): Promise<FeeTypeLite[]> {
+  const rows = await sql`
+    select id, name_ar, name_en, kind from jeeran.fee_types
+    where building_id = ${buildingId} and active
+    order by kind, (select min(r.effective_from) from jeeran.fee_rates r where r.fee_type_id = jeeran.fee_types.id) nulls last, name_en`;
+  return rows.map((r) => ({ id: r.id, nameAr: r.name_ar, nameEn: r.name_en, kind: r.kind }));
+}
+
+export type PayMonth = { month: Month; dueCents: number; paidCents: number; charged: boolean };
+
+/**
+ * What one flat owes month by month for one fee type, for the Record payment
+ * screen: every month of the years from dues start to the end of this year.
+ */
+export async function getRecordContext(b: Building, flatNumber: number, feeTypeId: string, upTo: Month) {
+  const d = await loadLedger(b.id);
+  const f = d.flats.find((x) => x.number === flatNumber);
+  const fee = d.feeTypes.find((x) => x.id === feeTypeId);
+  if (!f || !fee) return null;
+  const endOfYear = month(yearOf(upTo), 12);
+  const statuses: StatusChange[] = d.statuses
+    .filter((s) => s.flat_id === f.id)
+    .map((s) => ({ status: s.status as Status, from: monthFromDate(iso(s.valid_from)) }));
+  const rates: Rate[] = d.rates
+    .filter((r) => r.fee_type_id === fee.id)
+    .map((r) => ({ amount: Number(r.amount), unit: r.unit, effectiveFrom: monthFromDate(iso(r.effective_from)) }));
+  const override = (d.overrides.find((o) => o.flat_id === f.id && o.fee_type_id === fee.id)?.rule ?? null) as Override;
+  // Months after `upTo` are charged as if the flat keeps today's status, so prepaying shows real shares.
+  const list = charges({ rates, statuses, payingStatuses: parseArray(fee.paying_statuses), override, from: b.duesStart, to: endOfYear });
+  const paid = d.payments
+    .filter((p) => p.flat_id === f.id && p.fee_type_id === fee.id && monthFromDate(iso(p.paid_on)) >= b.duesStart)
+    .reduce((s, p) => s + toCents(p.amount), 0);
+  const a = allocate(list, paid);
+  const months: PayMonth[] = [];
+  for (let m = b.duesStart; m <= endOfYear; m++) {
+    const s = a.months.find((x) => x.month === m);
+    months.push({ month: m, dueCents: s?.dueCents ?? 0, paidCents: s?.paidCents ?? 0, charged: !!s });
+  }
+  const people = await sql`
+    select c.id, c.name, 'owner' as role from jeeran.ownerships o join jeeran.contacts c on c.id = o.contact_id
+      where o.flat_id = ${f.id} and o.end_date is null
+    union all
+    select c.id, c.name, 'tenant' as role from jeeran.tenancies t join jeeran.contacts c on c.id = t.contact_id
+      where t.flat_id = ${f.id} and (t.end_date is null or t.end_date >= current_date)`;
+  return {
+    flatId: f.id as string,
+    number: f.number as number,
+    floorAr: f.name_ar as string,
+    floorEn: f.name_en as string,
+    months,
+    creditCents: a.creditCents,
+    people: people.map((p) => ({ id: p.id as string, name: p.name as string, role: p.role as "owner" | "tenant" })),
+  };
+}
+
+export async function listFlatNumbers(buildingId: string) {
+  const rows = await sql`
+    select f.number, fl.name_ar, fl.name_en from jeeran.flats f join jeeran.floors fl on fl.id = f.floor_id
+    where f.building_id = ${buildingId} order by fl.level, f.number`;
+  return rows.map((r) => ({ number: r.number as number, floorAr: r.name_ar as string, floorEn: r.name_en as string }));
+}
+
+export type PaymentRow = {
+  id: string;
+  paidOn: string;
+  month: Month;
+  amount: number;
+  flat: number | null;
+  special: boolean;
+  method: string;
+  note: string | null;
+  coversFrom: Month | null;
+  coversTo: Month | null;
+  payer: string | null;
+  source: string;
+};
+
+export async function getPaymentRows(b: Building, year: number): Promise<PaymentRow[]> {
+  const rows = await sql`
+    select p.id, p.paid_on, p.amount, p.method, p.note, p.fee_type_id, p.covers_from, p.covers_to, p.source, f.number, c.name as payer
+    from jeeran.payments p left join jeeran.flats f on f.id = p.flat_id left join jeeran.contacts c on c.id = p.payer_contact_id
+    where p.building_id = ${b.id} and p.status = 'confirmed'
+      and p.paid_on >= ${`${year}-01-01`}::date and p.paid_on < ${`${year + 1}-01-01`}::date
+    order by p.paid_on desc, p.created_at desc, f.number`;
+  return rows.map((r) => ({
+    id: r.id,
+    paidOn: iso(r.paid_on),
+    month: monthFromDate(iso(r.paid_on)),
+    amount: Number(r.amount),
+    flat: r.number ?? null,
+    special: r.fee_type_id === null,
+    method: r.method,
+    note: r.note ?? null,
+    coversFrom: r.covers_from ? monthFromDate(iso(r.covers_from)) : null,
+    coversTo: r.covers_to ? monthFromDate(iso(r.covers_to)) : null,
+    payer: r.payer ?? null,
+    source: r.source,
+  }));
+}
+
+export type RecurringMonth = { month: Month; expenseId: string | null; amount: number | null; units: number | null; paidOn: string | null };
+export type RecurringExpense = {
+  id: string;
+  description: string;
+  unitAmount: number;
+  unit: "week" | "month";
+  defaultUnits: number;
+  payDay: number | null;
+  startsOn: Month;
+  months: RecurringMonth[]; // the 12 months of the year (only from startsOn)
+  total: number;
+  count: number;
+};
+
+export type ExpenseRow = {
+  id: string;
+  spentOn: string;
+  month: Month;
+  amount: number;
+  description: string;
+  categoryAr: string;
+  categoryEn: string;
+  recurringId: string | null;
+  source: string;
+};
+
+export async function getExpenseYear(b: Building, year: number) {
+  const [rows, recs] = await Promise.all([
+    sql`
+      select e.id, e.spent_on, e.amount, e.description, e.recurring_id, e.for_month, e.units, e.source, c.name_ar, c.name_en
+      from jeeran.expenses e left join jeeran.expense_categories c on c.id = e.category_id
+      where e.building_id = ${b.id} and e.spent_on >= ${`${year}-01-01`}::date and e.spent_on < ${`${year + 1}-01-01`}::date
+      order by e.spent_on desc, e.created_at desc`,
+    sql`
+      select id, description, unit_amount, unit, default_units, pay_day, starts_on
+      from jeeran.recurring_expenses
+      where building_id = ${b.id} and active and starts_on < ${`${year + 1}-01-01`}::date
+        and (ends_on is null or ends_on >= ${`${year}-01-01`}::date)
+      order by created_at`,
+  ]);
+  // Recurring months are keyed by the month they pay for, which can be paid in another year.
+  const recRows = recs.length
+    ? await sql`
+        select id, recurring_id, for_month, amount, units, spent_on from jeeran.expenses
+        where recurring_id in ${sql(recs.map((r) => r.id as string))}
+          and for_month >= ${`${year}-01-01`}::date and for_month < ${`${year + 1}-01-01`}::date`
+    : [];
+  const recurring: RecurringExpense[] = recs.map((r) => {
+    const startsOn = monthFromDate(iso(r.starts_on));
+    const months: RecurringMonth[] = [];
+    for (let m = Math.max(month(year, 1), startsOn); m <= month(year, 12); m++) {
+      const e = recRows.find((x) => x.recurring_id === r.id && monthFromDate(iso(x.for_month)) === m);
+      months.push({
+        month: m,
+        expenseId: e?.id ?? null,
+        amount: e ? Number(e.amount) : null,
+        units: e?.units ?? null,
+        paidOn: e ? iso(e.spent_on) : null,
+      });
+    }
+    const paidMonths = months.filter((m) => m.expenseId);
+    return {
+      id: r.id,
+      description: r.description,
+      unitAmount: Number(r.unit_amount),
+      unit: r.unit,
+      defaultUnits: r.default_units,
+      payDay: r.pay_day ?? null,
+      startsOn,
+      months,
+      total: paidMonths.reduce((s, m) => s + (m.amount ?? 0), 0),
+      count: paidMonths.length,
+    };
+  });
+  const expenses: ExpenseRow[] = rows.map((r) => ({
+    id: r.id,
+    spentOn: iso(r.spent_on),
+    month: monthFromDate(iso(r.spent_on)),
+    amount: Number(r.amount),
+    description: r.description,
+    categoryAr: r.name_ar ?? "",
+    categoryEn: r.name_en ?? "",
+    recurringId: r.recurring_id ?? null,
+    source: r.source,
+  }));
+  return { recurring, expenses };
+}
+
+export async function listCategories(buildingId: string) {
+  const rows = await sql`select id, key, name_ar, name_en from jeeran.expense_categories where building_id = ${buildingId} order by key = 'other', name_en`;
+  return rows.map((r) => ({ id: r.id as string, key: r.key as string, nameAr: r.name_ar as string, nameEn: r.name_en as string }));
+}
+
+export type FeeRateRow = { id: string; amount: number; unit: "month" | "quarter" | "year"; from: Month };
+export type FeeTypeDetail = {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  kind: string;
+  payingStatuses: Status[];
+  rates: FeeRateRow[];
+  overrides: { flatId: string; number: number; rule: "exempt" | "always" }[];
+  payingFlats: number;
+  totalFlats: number;
+  balance: number;
+};
+
+/** Fee types with rates, who pays, and each fund's balance. */
+export async function getFees(b: Building, at: Month): Promise<FeeTypeDetail[]> {
+  const [types, rates, overrides, flats, statuses, sums, [base]] = await Promise.all([
+    sql`select id, name_ar, name_en, kind, paying_statuses from jeeran.fee_types where building_id = ${b.id} and active
+        order by kind, (select min(r.effective_from) from jeeran.fee_rates r where r.fee_type_id = jeeran.fee_types.id) nulls last, name_en`,
+    sql`select r.id, r.fee_type_id, r.amount, r.unit, r.effective_from from jeeran.fee_rates r join jeeran.fee_types t on t.id = r.fee_type_id
+        where t.building_id = ${b.id} order by r.effective_from desc`,
+    sql`select o.flat_id, o.fee_type_id, o.rule, f.number from jeeran.flat_fee_overrides o join jeeran.flats f on f.id = o.flat_id
+        where f.building_id = ${b.id} order by f.number`,
+    sql`select id from jeeran.flats where building_id = ${b.id}`,
+    sql`select s.flat_id, s.status, s.valid_from from jeeran.flat_statuses s join jeeran.flats f on f.id = s.flat_id where f.building_id = ${b.id}`,
+    sql`select fee_type_id, sum(amount) as amount, 'in' as dir from jeeran.payments where building_id = ${b.id} and status = 'confirmed' group by fee_type_id
+        union all
+        select fee_type_id, sum(amount), 'out' from jeeran.expenses where building_id = ${b.id} group by fee_type_id`,
+    sql`select opening_balance + coalesce((select sum(amount) from jeeran.balance_adjustments where building_id = ${b.id}), 0) as base
+        from jeeran.buildings where id = ${b.id}`,
+  ]);
+  // Money not tied to a fund (opening balance, adjustments, untagged rows) belongs to the first regular fund.
+  const mainFund = types.find((t) => t.kind === "regular")?.id;
+  return types.map((t) => {
+    const paying = parseArray(t.paying_statuses);
+    const ov = overrides.filter((o) => o.fee_type_id === t.id);
+    const payingFlats = flats.filter((f) => {
+      const o = ov.find((x) => x.flat_id === f.id)?.rule;
+      if (o === "exempt") return false;
+      if (o === "always") return true;
+      const s = statusAt(
+        statuses.filter((x) => x.flat_id === f.id).map((x) => ({ status: x.status as Status, from: monthFromDate(iso(x.valid_from)) })),
+        at,
+      );
+      return s !== null && paying.includes(s);
+    }).length;
+    const mine = (dir: string) =>
+      sums
+        .filter((s) => s.dir === dir && (s.fee_type_id === t.id || (t.id === mainFund && s.fee_type_id === null)))
+        .reduce((a, s) => a + Number(s.amount), 0);
+    const balance = (t.id === mainFund ? Number(base.base) : 0) + mine("in") - mine("out");
+    return {
+      id: t.id,
+      nameAr: t.name_ar,
+      nameEn: t.name_en,
+      kind: t.kind,
+      payingStatuses: paying,
+      rates: rates
+        .filter((r) => r.fee_type_id === t.id)
+        .map((r) => ({ id: r.id, amount: Number(r.amount), unit: r.unit, from: monthFromDate(iso(r.effective_from)) })),
+      overrides: ov.map((o) => ({ flatId: o.flat_id, number: o.number, rule: o.rule })),
+      payingFlats,
+      totalFlats: flats.length,
+      balance: Math.round(balance * 100) / 100,
+    };
+  });
+}
+
+export async function getFlatsWithStatus(b: Building, at: Month) {
+  const [flats, statuses] = await Promise.all([
+    sql`select f.id, f.number from jeeran.flats f join jeeran.floors fl on fl.id = f.floor_id where f.building_id = ${b.id} order by fl.level, f.number`,
+    sql`select s.flat_id, s.status, s.valid_from from jeeran.flat_statuses s join jeeran.flats f on f.id = s.flat_id where f.building_id = ${b.id}`,
+  ]);
+  return flats.map((f) => ({
+    id: f.id as string,
+    number: f.number as number,
+    status: statusAt(
+      statuses.filter((x) => x.flat_id === f.id).map((x) => ({ status: x.status as Status, from: monthFromDate(iso(x.valid_from)) })),
+      at,
+    ),
+  }));
 }

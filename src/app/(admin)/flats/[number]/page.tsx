@@ -1,5 +1,7 @@
 import { notFound, redirect } from "next/navigation";
-import { ChevronDown, PhoneIcon, WhatsAppIcon } from "@/components/Icons";
+import Link from "next/link";
+import { ChevronDown, PhoneIcon, PlusIcon, WhatsAppIcon } from "@/components/Icons";
+import { SavedNotice } from "@/components/Notice";
 import { LangSwitch } from "@/components/LangSwitch";
 import { Money } from "@/components/Money";
 import { ScreenHeader } from "@/components/ScreenHeader";
@@ -60,10 +62,11 @@ function badge(y: YearHistory, ledgerYear: boolean, t: Messages) {
   return { text: t.partPaid, cls: "bg-amber-soft text-amber-dark" };
 }
 
-export default async function FlatPage({ params }: PageProps<"/flats/[number]">) {
+export default async function FlatPage({ params, searchParams }: PageProps<"/flats/[number]">) {
   const [{ locale, t }, building] = await Promise.all([getI18n(), currentBuilding()]);
   if (!building) redirect("/more");
   const { number } = await params;
+  const { saved } = await searchParams;
   const now = currentMonth();
   const flat = /^\d+$/.test(number) ? await getFlatDetail(building, Number(number), now) : null;
   if (!flat) notFound();
@@ -99,6 +102,15 @@ export default async function FlatPage({ params }: PageProps<"/flats/[number]">)
           <Money value={flat.credit} currency={t.currency} className="text-20 font-bold" currencyClassName="text-12 font-semibold text-lilac-2" />
         </div>
       </div>
+
+      {saved === "payment" && <SavedNotice text={t.paymentSaved} />}
+      <Link
+        href={`/payments/new?flat=${flat.number}`}
+        className="flex h-[52px] items-center justify-center gap-2 rounded-2xl bg-indigo text-16 font-bold text-white no-underline"
+      >
+        <PlusIcon size={16} />
+        {t.recordPayment}
+      </Link>
 
       <section className="flex flex-col gap-2.5 rounded-[18px] bg-white p-4">
         <h2 className="m-0 text-16 font-bold text-indigo">{t.people}</h2>
