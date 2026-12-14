@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
-import { ChevronDown, PhoneIcon, PlusIcon, WhatsAppIcon } from "@/components/Icons";
+import { ChevronDown, PencilIcon, PhoneIcon, PlusIcon, WhatsAppIcon } from "@/components/Icons";
 import { SavedNotice } from "@/components/Notice";
 import { LangSwitch } from "@/components/LangSwitch";
 import { Money } from "@/components/Money";
@@ -113,7 +113,16 @@ export default async function FlatPage({ params, searchParams }: PageProps<"/fla
       </Link>
 
       <section className="flex flex-col gap-2.5 rounded-[18px] bg-white p-4">
-        <h2 className="m-0 text-16 font-bold text-indigo">{t.people}</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="m-0 truncate text-16 font-bold text-indigo">{t.people}</h2>
+          <Link
+            href={`/flats/${flat.number}/edit`}
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-lilac px-3 text-14 font-bold text-indigo no-underline"
+          >
+            <PencilIcon size={15} />
+            {t.edit}
+          </Link>
+        </div>
         {flat.owner ? <PersonCard p={flat.owner} role="owner" t={t} /> : <span className="text-14 text-muted">{t.noOwner}</span>}
         {(active.length > 0 || past.length > 0) && <span className="pt-1 text-14 font-bold text-tenant-ink">{t.tenants}</span>}
         {active.map((p, i) => (

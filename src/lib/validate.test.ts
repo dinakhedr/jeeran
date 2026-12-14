@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseAmount, parseDate, parseMonth, payDate } from "./validate";
+import { parseAmount, parseDate, parseMonth, parsePhone, payDate } from "./validate";
 
 describe("form parsing", () => {
   it("reads amounts", () => {
@@ -20,5 +20,18 @@ describe("form parsing", () => {
     expect(payDate("2026-02-01", null)).toBe("2026-02-28");
     expect(payDate("2026-12-01", null)).toBe("2026-12-31");
     expect(payDate("2026-02-01", 15)).toBe("2026-02-15");
+  });
+});
+
+describe("parsePhone", () => {
+  it("accepts local, international and Arabic digits", () => {
+    expect(parsePhone("0100 123 4567")).toBe("01001234567");
+    expect(parsePhone("+20-100-123-4567")).toBe("+201001234567");
+    expect(parsePhone("٠١٠٠١٢٣٤٥٦٧")).toBe("01001234567");
+    expect(parsePhone("  ")).toBe("");
+  });
+  it("rejects junk", () => {
+    expect(parsePhone("abc")).toBeNull();
+    expect(parsePhone("12")).toBeNull();
   });
 });

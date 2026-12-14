@@ -47,6 +47,14 @@ export function oneOf<T extends string>(v: FormDataEntryValue | null | undefined
   return typeof v === "string" && (options as readonly string[]).includes(v) ? (v as T) : null;
 }
 
+/** Phone: empty is allowed (returns ""), else 7-15 digits with an optional leading +. */
+export function parsePhone(v: FormDataEntryValue | null | undefined): string | null {
+  if (typeof v !== "string") return null;
+  const s = toWestern(v).replace(/[\s\-()]/g, "");
+  if (s === "") return "";
+  return /^\+?\d{7,15}$/.test(s) ? s : null;
+}
+
 function toWestern(s: string): string {
   return s
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
