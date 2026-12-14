@@ -168,7 +168,7 @@ export async function getFlatSummaries(b: Building, upTo: Month): Promise<FlatSu
       floorLevel: f.level,
       floorAr: f.name_ar,
       floorEn: f.name_en,
-      status: l.statuses.length ? l.statuses.reduce((a, c) => (c.from > a.from ? c : a)).status : null,
+      status: statusAt(l.statuses, upTo),
       unpaid: l.unpaid,
       credit: l.credit,
       paidThrough: l.paidThrough,
@@ -265,7 +265,7 @@ export async function getFlatDetail(b: Building, number: number, upTo: Month) {
     number: f.number,
     floorAr: f.name_ar as string,
     floorEn: f.name_en as string,
-    status: l.statuses.length ? l.statuses.reduce((a, c) => (c.from > a.from ? c : a)).status : null,
+    status: statusAt(l.statuses, upTo),
     unpaid: l.unpaid,
     credit: l.credit,
     paidThrough: l.paidThrough,
@@ -604,4 +604,44 @@ export async function getFlatsWithStatus(b: Building, at: Month) {
       at,
     ),
   }));
+}
+
+export type EditPerson = { id: string; contactId: string; name: string; phone: string | null; start: string | null; end: string | null };
+
+/** Everything the Edit flat screen needs, with ids for the forms. */
+export async function getFlatEdit(b: Building, number: number) {
+  const [flat] = await sql`
+    select f.id, f.number, fl.name_ar, fl.name_en from jeeran.flats f join jeeran.floors fl on fl.id = f.floor_id
+    where f.building_id = ${b.id} and f.number = ${number}`;
+  if (!flat) return null;
+  const [statuses, owners, tenants] = await Promise.all([
+    sql`select status, valid_from from jeeran.flat_statuses where flat_id = ${flat.id} order by valid_from desc`,
+    sql`select o.id, c.id as contact_id, c.name, c.phone, o.start_date, o.end_date
+        from jeeran.ownerships o join jeeran.contacts c on c.id = o.contact_id
+        where o.flat_id = ${flat.id} order by o.end_date desc nulls first, o.start_date desc nulls last`,
+    sql`select t.id, c.id as contact_id, c.name, c.phone, t.start_date, t.end_date
+        from jeeran.tenancies t join jeeran.contacts c on c.id = t.contact_id
+        where t.flat_id = ${flat.id} order by t.end_date desc nulls first, t.start_date desc nulls last`,
+  ]);
+  const p = (r: Record<string, unknown>): EditPerson => ({
+    id: String(r.id),
+    contactId: String(r.contact_id),
+    name: String(r.name),
+    phone: (r.phone as string) ?? null,
+    start: r.start_date ? iso(r.start_date) : null,
+    end: r.end_date ? iso(r.end_date) : null,
+  });
+  const ownersP = owners.map(p);
+  const tenantsP = tenants.map(p);
+  return {
+    id: String(flat.id),
+    number: Number(flat.number),
+    floorAr: String(flat.name_ar),
+    floorEn: String(flat.name_en),
+    statuses: statuses.map((s) => ({ status: s.status as Status, from: iso(s.valid_from) })),
+    owner: ownersP.find((o) => !o.end) ?? null,
+    pastOwners: ownersP.filter((o) => o.end),
+    tenants: tenantsP.filter((x) => !x.end),
+    pastTenants: tenantsP.filter((x) => x.end),
+  };
 }

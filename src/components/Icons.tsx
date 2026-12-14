@@ -150,3 +150,12 @@ export function CalendarIcon({ size = 18, color = "currentColor" }: P) {
     </svg>
   );
 }
+
+export function PencilIcon({ size = 16, color = "currentColor" }: P) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M4 20h4L19 9l-4-4L4 16v4z" />
+      <path d="M13.5 6.5l4 4" />
+    </svg>
+  );
+}
