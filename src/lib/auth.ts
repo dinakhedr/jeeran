@@ -1,5 +1,6 @@
 import "server-only";
 import { redirect } from "next/navigation";
+import { getResident } from "./resident";
 import { createClient, supabaseConfigured } from "./supabase/server";
 
 export type Admin = { email: string; name: string; dev: boolean };
@@ -30,7 +31,7 @@ export async function getAdmin(): Promise<Admin | null> {
 /** Use at the top of every admin page and server function. */
 export async function requireAdmin(): Promise<Admin> {
   const admin = await getAdmin();
-  if (!admin) redirect("/sign-in");
+  if (!admin) redirect((await getResident()) ? "/me" : "/sign-in");
   return admin;
 }
 

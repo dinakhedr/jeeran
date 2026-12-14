@@ -36,6 +36,13 @@ export default async function MorePage() {
       </section>
 
       <section className={card}>
+        <Link href="/codes" className="flex items-center gap-2.5 border-b border-line py-2.5 text-ink no-underline">
+          <span className="flex min-w-0 grow flex-col">
+            <span className="truncate text-16 font-bold text-indigo">{t.accessCodes}</span>
+            <span className="truncate text-12 text-muted">{t.codesSubtitle}</span>
+          </span>
+          <ChevronForward color="#7A7C9A" />
+        </Link>
         <Link href="/fees" className="flex items-center gap-2.5 py-2.5 text-ink no-underline">
           <span className="flex min-w-0 grow flex-col">
             <span className="truncate text-16 font-bold text-indigo">{t.feesAndFunds}</span>

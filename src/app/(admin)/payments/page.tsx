@@ -4,9 +4,9 @@ import { ChevronDown, HouseIcon, KeyIcon, PlusIcon } from "@/components/Icons";
 import { LangSwitch } from "@/components/LangSwitch";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { YearTabs } from "@/components/YearTabs";
-import { deletePayment } from "@/lib/actions/money";
+import { deletePayment, reviewClaim } from "@/lib/actions/money";
 import { currentBuilding } from "@/lib/building";
-import { currentMonth, getFlatSummaries, getPaymentRows, getYearRange } from "@/lib/data";
+import { currentMonth, getFlatSummaries, getPaymentRows, getPendingClaims, getYearRange } from "@/lib/data";
 import { amount, money, monthLabel } from "@/lib/format";
 import { getI18n } from "@/lib/i18n";
 
@@ -16,7 +16,16 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
   const years = await getYearRange(building);
   const { y } = await searchParams;
   const year = years.includes(Number(y)) ? Number(y) : years[0];
-  const [rows, flatList] = await Promise.all([getPaymentRows(building, year), getFlatSummaries(building, currentMonth())]);
+  const [rows, flatList, claims] = await Promise.all([
+    getPaymentRows(building, year),
+    getFlatSummaries(building, currentMonth()),
+    getPendingClaims(building),
+  ]);
+  const when = (at: string) => {
+    const d = new Date(at);
+    const cairo = new Date(d.toLocaleString("en-US", { timeZone: "Africa/Cairo" }));
+    return `${cairo.getDate()} ${t.monthsShort[cairo.getMonth()]} ${String(cairo.getHours()).padStart(2, "0")}:${String(cairo.getMinutes()).padStart(2, "0")}`;
+  };
   // Ground first, going up, like the Flats screen.
   const flats = [...flatList].sort((a, b) => a.floorLevel - b.floorLevel || a.number - b.number);
   const total = rows.reduce((s, r) => s + r.amount, 0);
@@ -36,6 +45,51 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
         </Link>
         <LangSwitch locale={locale} t={t} />
       </ScreenHeader>
+      {claims.length > 0 && (
+        <section className="flex flex-col gap-2.5 rounded-[18px] border-[1.5px] border-amber bg-white p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="m-0 truncate text-16 font-bold text-indigo">{t.waitingForYou}</h2>
+            <span className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full bg-amber px-2 text-14 font-bold text-indigo">
+              {claims.length}
+            </span>
+          </div>
+          {claims.map((c) => (
+            <div key={c.id} className="flex flex-col gap-2.5 border-t border-line pt-2.5">
+              <div className="flex items-center gap-2.5">
+                <span className="flex min-w-0 grow flex-col">
+                  <span className="truncate text-15 font-bold">{[t.flatN(c.flat), c.payer].filter(Boolean).join(" · ")}</span>
+                  <span className="truncate text-12 text-muted">
+                    {[
+                      when(c.at),
+                      c.coversFrom !== null && c.coversTo !== null
+                        ? t.coversRange(monthLabel(c.coversFrom, t, true), monthLabel(c.coversTo, t, true))
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </span>
+                <span className="shrink-0 whitespace-nowrap text-16 font-bold text-indigo">{money(c.amount, t, locale)}</span>
+              </div>
+              <div className="flex gap-2">
+                {(["confirm", "reject"] as const).map((d) => (
+                  <form key={d} action={reviewClaim} className="flex grow basis-0">
+                    <input type="hidden" name="id" value={c.id} />
+                    <input type="hidden" name="decision" value={d} />
+                    <input type="hidden" name="back" value={`/payments?y=${year}`} />
+                    <button
+                      type="submit"
+                      className={`h-10 w-full rounded-xl text-14 font-bold ${d === "confirm" ? "bg-indigo text-white" : "bg-red-soft text-red-ink"}`}
+                    >
+                      {d === "confirm" ? t.confirm : t.reject}
+                    </button>
+                  </form>
+                ))}
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
       <YearTabs years={years} current={year} base="/payments" />
       {months.length === 0 && <p className="m-0 rounded-[18px] bg-white p-4 text-14 text-muted">{t.nothingYet}</p>}
       {months.map((m) => {
@@ -115,7 +169,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
                           {t.flatN(r.flat)}
                         </Link>
                       )}
-                      {r.source === "app" ? (
+                      {r.source !== "import" ? (
                         <form action={deletePayment}>
                           <input type="hidden" name="id" value={r.id} />
                           <input type="hidden" name="back" value={`/payments?y=${year}`} />

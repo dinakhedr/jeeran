@@ -46,6 +46,14 @@ export async function updatePerson(form: FormData) {
     union all select 1 from jeeran.tenancies where flat_id = ${flat.id} and contact_id = ${contactId}`;
   if (!linked) fail(flat.number, "personName");
   await sql`update jeeran.contacts set name = ${name}, phone = ${phone} where id = ${contactId}`;
+  // Tenants: their move-in date decides which months they can see.
+  const tenancyId = parseId(form.get("tenancy"));
+  if (tenancyId && form.get("start")) {
+    const start = parseDate(form.get("start"));
+    if (!start) fail(flat.number, "date");
+    await sql`update jeeran.tenancies set start_date = ${start}
+              where id = ${tenancyId} and flat_id = ${flat.id} and contact_id = ${contactId}`;
+  }
   ok(flat.number);
 }
 

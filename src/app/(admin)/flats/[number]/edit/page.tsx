@@ -123,8 +123,11 @@ export default async function EditFlatPage({ params, searchParams }: PageProps<"
             <form action={updatePerson} className="flex flex-col gap-3">
               <input type="hidden" name="flat" value={n} />
               <input type="hidden" name="contact" value={p.contactId} />
+              <input type="hidden" name="tenancy" value={p.id} />
               <PersonFields t={t} p={p} />
-              {p.start && <span className="text-13 text-muted">{t.since(monthLabel(monthFromDate(p.start), t, true))}</span>}
+              <Field label={t.tenantFrom}>
+                <input type="date" name="start" defaultValue={p.start ?? ""} max={today} className={inputCls} />
+              </Field>
               <SubmitButton pendingText={t.saving}>{t.saveChanges}</SubmitButton>
             </form>
             <More title={t.endTenancy}>

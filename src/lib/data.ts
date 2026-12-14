@@ -645,3 +645,69 @@ export async function getFlatEdit(b: Building, number: number) {
     pastTenants: tenantsP.filter((x) => x.end),
   };
 }
+
+export type PendingClaim = { id: string; flat: number; amount: number; at: string; payer: string | null; coversFrom: Month | null; coversTo: Month | null };
+
+/** Residents' "I've paid" messages waiting for the admin, newest first. */
+export async function getPendingClaims(b: Building): Promise<PendingClaim[]> {
+  const rows = await sql`
+    select p.id, f.number, p.amount, p.created_at, c.name, p.covers_from, p.covers_to
+    from jeeran.payments p join jeeran.flats f on f.id = p.flat_id left join jeeran.contacts c on c.id = p.payer_contact_id
+    where p.building_id = ${b.id} and p.status = 'pending'
+    order by p.created_at desc`;
+  return rows.map((r) => ({
+    id: r.id,
+    flat: Number(r.number),
+    amount: Number(r.amount),
+    at: (r.created_at as Date).toISOString(),
+    payer: r.name ?? null,
+    coversFrom: r.covers_from ? monthFromDate(iso(r.covers_from)) : null,
+    coversTo: r.covers_to ? monthFromDate(iso(r.covers_to)) : null,
+  }));
+}
+
+export type CodePerson = {
+  contactId: string;
+  role: "owner" | "tenant";
+  name: string;
+  hasPhone: boolean;
+  codeSince: string | null;
+  lastUsed: string | null;
+};
+
+/** Access codes screen: every flat's current owner and tenants, and whether each has a working code. */
+export async function getCodeList(b: Building) {
+  const [flats, people] = await Promise.all([
+    sql`select f.id, f.number, fl.level, fl.name_ar, fl.name_en from jeeran.flats f join jeeran.floors fl on fl.id = f.floor_id
+        where f.building_id = ${b.id} order by fl.level, f.number`,
+    sql`
+      select x.flat_id, x.contact_id, x.role, c.name, c.phone, a.created_at, a.last_used_at
+      from (
+        select flat_id, contact_id, 'owner' as role, start_date from jeeran.ownerships where end_date is null
+        union all
+        select flat_id, contact_id, 'tenant' as role, start_date from jeeran.tenancies where end_date is null or end_date >= current_date
+      ) x
+      join jeeran.contacts c on c.id = x.contact_id
+      left join jeeran.access_codes a on a.flat_id = x.flat_id and a.contact_id = x.contact_id and a.role = x.role and a.revoked_at is null
+      where c.building_id = ${b.id}
+      order by x.role, x.start_date nulls first`,
+  ]);
+  return flats.map((f) => ({
+    number: Number(f.number),
+    level: Number(f.level),
+    floorAr: f.name_ar as string,
+    floorEn: f.name_en as string,
+    people: people
+      .filter((p) => p.flat_id === f.id)
+      .map(
+        (p): CodePerson => ({
+          contactId: p.contact_id,
+          role: p.role,
+          name: p.name,
+          hasPhone: !!p.phone && String(p.phone).replace(/\D/g, "").length >= 7,
+          codeSince: p.created_at ? (p.created_at as Date).toISOString() : null,
+          lastUsed: p.last_used_at ? (p.last_used_at as Date).toISOString() : null,
+        }),
+      ),
+  }));
+}
