@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NavIcon } from "./Icons";
 
-type Item = { href: string; label: string; icon: "home" | "flats" | "payments" | "expenses" | "more"; exact?: boolean };
+type Item = { href: string; label: string; icon: "home" | "flats" | "payments" | "expenses" | "more" | "projects"; exact?: boolean };
 
 export function BottomNav({ items }: { items: Item[] }) {
   const path = usePathname();

@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChevronBack, ChevronDown, ChevronForward, LogoMark } from "@/components/Icons";
+import { ChevronBack, ChevronDown, ChevronForward, LogoMark, WhatsAppIcon } from "@/components/Icons";
 import { LangSwitch } from "@/components/LangSwitch";
 import { Money } from "@/components/Money";
 import { getAdmin } from "@/lib/auth";
 import { currentBuilding } from "@/lib/building";
 import { currentMonth, getOverview, getPendingClaims } from "@/lib/data";
-import { money, monthLabel } from "@/lib/format";
+import { money, monthLabel, reminderHref } from "@/lib/format";
 import { getI18n } from "@/lib/i18n";
 import { monthFromDate, monthNumber, yearOf, type Month } from "@/lib/ledger";
 
@@ -110,6 +110,22 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
               <ChevronForward size={14} color="#7A7C9A" />
             </Link>
             <span className="shrink-0 whitespace-nowrap text-14 font-bold text-late-ink">{money(f.unpaid, t, locale)}</span>
+            {(() => {
+              const href = reminderHref(t, f, locale, building.instapayLink);
+              return href ? (
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`${t.remind} · ${t.flatN(f.number)}`}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-green-soft"
+                >
+                  <WhatsAppIcon size={16} />
+                </a>
+              ) : (
+                <span aria-hidden className="h-9 w-9 shrink-0" />
+              );
+            })()}
           </div>
         ))}
       </section>

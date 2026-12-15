@@ -17,7 +17,8 @@ export default async function FeesPage({ searchParams }: PageProps<"/fees">) {
   if (!building) redirect("/more");
   const { saved, error } = await searchParams;
   const now = currentMonth();
-  const fees = await getFees(building, now);
+  // Projects keep their own funds and live on the Projects screen.
+  const fees = (await getFees(building, now)).filter((f) => f.kind === "regular");
   const row = "flex items-center gap-2.5 border-t border-line py-2.5";
 
   return (

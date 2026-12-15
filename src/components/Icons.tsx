@@ -99,7 +99,7 @@ export function KeyIcon({ size = 12, color = "#FFFFFF" }: P) {
   );
 }
 
-export function NavIcon({ name, color }: { name: "home" | "flats" | "payments" | "expenses" | "more"; color: string }) {
+export function NavIcon({ name, color }: { name: "home" | "flats" | "payments" | "expenses" | "more" | "projects"; color: string }) {
   const p = { ...base(24, color, 2) };
   switch (name) {
     case "home":
@@ -110,6 +110,8 @@ export function NavIcon({ name, color }: { name: "home" | "flats" | "payments" |
       return <svg {...p}><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h4" /></svg>;
     case "expenses":
       return <svg {...p}><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" /><path d="M9 8h6M9 12h6" /></svg>;
+    case "projects":
+      return <svg {...p}><path d="M3 21h18M5 21V9l7-5 7 5v12" /><path d="M9 21v-6h6v6" /></svg>;
     case "more":
       return <svg {...p}><circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" /></svg>;
   }

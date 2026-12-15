@@ -45,18 +45,37 @@ export async function claimOptions(b: Building, r: Resident): Promise<{ feeId: s
   return { feeId: fee.id, options };
 }
 
+/**
+ * Project money (owners only) is left out of the building accounts residents see:
+ * tenants never see projects, and owners see them on their own Projects tab.
+ */
+async function projectMoney(buildingId: string, year: number) {
+  const [row] = await sql`
+    with pf as (select id from jeeran.fee_types where building_id = ${buildingId} and kind = 'one_off')
+    select
+      coalesce((select sum(amount) from jeeran.payments where status = 'confirmed' and fee_type_id in (select id from pf)), 0)
+      - coalesce((select sum(amount) from jeeran.expenses where fee_type_id in (select id from pf)), 0) as net,
+      coalesce((select sum(amount) from jeeran.payments where status = 'confirmed' and fee_type_id in (select id from pf)
+        and paid_on >= ${`${year}-01-01`}::date and paid_on < ${`${year + 1}-01-01`}::date), 0) as year_in,
+      coalesce((select sum(amount) from jeeran.expenses where fee_type_id in (select id from pf)
+        and spent_on >= ${`${year}-01-01`}::date and spent_on < ${`${year + 1}-01-01`}::date), 0) as year_out,
+      (select coalesce(array_agg(id), '{}') from pf) as ids`;
+  return { net: Number(row.net), yearIn: Number(row.year_in), yearOut: Number(row.year_out), ids: new Set<string>(row.ids as string[]) };
+}
+
 export async function getResidentHome(r: Resident) {
   const b = await getBuilding(r.buildingId);
   if (!b || b.id !== r.buildingId) return null;
   const now = currentMonth();
   const start = firstVisibleMonth(b, r);
-  const [flat, claim, overview, pending, spent] = await Promise.all([
+  const [flat, claim, overview, pending, spent, pm] = await Promise.all([
     getFlatDetail(b, r.flatNumber, now),
     claimOptions(b, r),
     getOverview(b, now, now),
     pendingClaims(r),
     sql`select coalesce(sum(amount), 0) as total from jeeran.expenses
         where building_id = ${b.id} and spent_on >= ${`${yearOf(now)}-01-01`}::date and spent_on < ${`${yearOf(now) + 1}-01-01`}::date`,
+    projectMoney(b.id, yearOf(now)),
   ]);
   if (!flat) return null;
   // Unpaid up to this month, only for months this person can see.
@@ -69,8 +88,8 @@ export async function getResidentHome(r: Resident) {
     unpaid: Math.round(unpaid * 100) / 100,
     claim,
     pending,
-    balance: overview.balance,
-    spentThisYear: Number(spent[0].total),
+    balance: Math.round((overview.balance - pm.net) * 100) / 100,
+    spentThisYear: Math.round((Number(spent[0].total) - pm.yearOut) * 100) / 100,
     year: yearOf(now),
     // Owners see who rents their flat. Tenants see no one else.
     tenants: r.role === "owner" ? flat.tenants.filter((x) => !x.end).map((x) => x.name) : [],
@@ -106,22 +125,24 @@ export async function getResidentBuilding(r: Resident) {
   if (!b || b.id !== r.buildingId) return null;
   const now = currentMonth();
   const year = yearOf(now);
-  const [overview, collected, exp] = await Promise.all([
+  const [overview, collected, exp, pm] = await Promise.all([
     getOverview(b, now, now),
     sql`select coalesce(sum(amount), 0) as total from jeeran.payments
         where building_id = ${b.id} and status = 'confirmed'
           and paid_on >= ${`${year}-01-01`}::date and paid_on < ${`${year + 1}-01-01`}::date`,
     getExpenseYear(b, year),
+    projectMoney(b.id, year),
   ]);
-  const spent = exp.expenses.reduce((s, e) => s + e.amount, 0);
+  const expenses = exp.expenses.filter((e) => !e.fund || !pm.ids.has(e.fund));
+  const spent = expenses.reduce((s, e) => s + e.amount, 0);
   return {
     building: b,
     year,
-    balance: overview.balance,
-    collected: Number(collected[0].total),
+    balance: Math.round((overview.balance - pm.net) * 100) / 100,
+    collected: Math.round((Number(collected[0].total) - pm.yearIn) * 100) / 100,
     spent,
     recurring: exp.recurring.map((x) => ({ id: x.id, description: x.description, unitAmount: x.unitAmount, unit: x.unit, total: x.total })),
-    oneOff: exp.expenses
+    oneOff: expenses
       .filter((e) => !e.recurringId)
       .map((e) => ({ id: e.id, description: e.description, month: e.month, amount: e.amount })),
   };

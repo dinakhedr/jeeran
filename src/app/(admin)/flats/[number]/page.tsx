@@ -7,7 +7,7 @@ import { Money } from "@/components/Money";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { currentBuilding } from "@/lib/building";
 import { currentMonth, getFlatDetail, type Person, type YearHistory } from "@/lib/data";
-import { amount, monthLabel, telHref, whatsappHref } from "@/lib/format";
+import { amount, monthLabel, reminderHref, telHref, whatsappHref } from "@/lib/format";
 import { getI18n } from "@/lib/i18n";
 import type { Messages } from "@/lib/i18n/messages";
 import { monthFromDate, monthNumber, yearOf } from "@/lib/ledger";
@@ -75,6 +75,7 @@ export default async function FlatPage({ params, searchParams }: PageProps<"/fla
   const active = flat.tenants.filter((x) => !x.end);
   const past = flat.tenants.filter((x) => x.end);
   const ledgerStart = yearOf(building.duesStart);
+  const remind = flat.unpaid > 0.004 ? reminderHref(t, flat, locale, building.instapayLink) : null;
 
   return (
     <>
@@ -104,13 +105,26 @@ export default async function FlatPage({ params, searchParams }: PageProps<"/fla
       </div>
 
       {saved === "payment" && <SavedNotice text={t.paymentSaved} />}
-      <Link
-        href={`/payments/new?flat=${flat.number}`}
-        className="flex h-[52px] items-center justify-center gap-2 rounded-2xl bg-indigo text-16 font-bold text-white no-underline"
-      >
-        <PlusIcon size={16} />
-        {t.recordPayment}
-      </Link>
+      <div className="flex gap-2">
+        <Link
+          href={`/payments/new?flat=${flat.number}`}
+          className="flex h-[52px] grow items-center justify-center gap-2 rounded-2xl bg-indigo text-16 font-bold text-white no-underline"
+        >
+          <PlusIcon size={16} />
+          {t.recordPayment}
+        </Link>
+        {remind && (
+          <a
+            href={remind}
+            target="_blank"
+            rel="noreferrer"
+            className="flex h-[52px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-green-soft px-4 text-16 font-bold text-green-ink no-underline"
+          >
+            <WhatsAppIcon size={18} />
+            {t.remind}
+          </a>
+        )}
+      </div>
 
       <section className="flex flex-col gap-2.5 rounded-[18px] bg-white p-4">
         <div className="flex items-center justify-between gap-2">
