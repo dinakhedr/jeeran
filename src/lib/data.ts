@@ -387,9 +387,9 @@ export async function getRecordContext(b: Building, flatNumber: number, feeTypeI
 
 export async function listFlatNumbers(buildingId: string) {
   const rows = await sql`
-    select f.number, fl.name_ar, fl.name_en from jeeran.flats f join jeeran.floors fl on fl.id = f.floor_id
+    select f.id, f.number, fl.name_ar, fl.name_en from jeeran.flats f join jeeran.floors fl on fl.id = f.floor_id
     where f.building_id = ${buildingId} order by fl.level, f.number`;
-  return rows.map((r) => ({ number: r.number as number, floorAr: r.name_ar as string, floorEn: r.name_en as string }));
+  return rows.map((r) => ({ id: r.id as string, number: r.number as number, floorAr: r.name_ar as string, floorEn: r.name_en as string }));
 }
 
 export type PaymentRow = {
@@ -405,12 +405,15 @@ export type PaymentRow = {
   coversTo: Month | null;
   payer: string | null;
   source: string;
+  project: { ar: string; en: string } | null;
 };
 
 export async function getPaymentRows(b: Building, year: number): Promise<PaymentRow[]> {
   const rows = await sql`
-    select p.id, p.paid_on, p.amount, p.method, p.note, p.fee_type_id, p.covers_from, p.covers_to, p.source, f.number, c.name as payer
+    select p.id, p.paid_on, p.amount, p.method, p.note, p.fee_type_id, p.covers_from, p.covers_to, p.source, f.number, c.name as payer,
+      case when ft.kind = 'one_off' then ft.name_ar end as project_ar, case when ft.kind = 'one_off' then ft.name_en end as project_en
     from jeeran.payments p left join jeeran.flats f on f.id = p.flat_id left join jeeran.contacts c on c.id = p.payer_contact_id
+      left join jeeran.fee_types ft on ft.id = p.fee_type_id
     where p.building_id = ${b.id} and p.status = 'confirmed'
       and p.paid_on >= ${`${year}-01-01`}::date and p.paid_on < ${`${year + 1}-01-01`}::date
     order by p.paid_on desc, p.created_at desc, f.number`;
@@ -427,6 +430,7 @@ export async function getPaymentRows(b: Building, year: number): Promise<Payment
     coversTo: r.covers_to ? monthFromDate(iso(r.covers_to)) : null,
     payer: r.payer ?? null,
     source: r.source,
+    project: r.project_ar ? { ar: r.project_ar, en: r.project_en } : null,
   }));
 }
 
@@ -454,12 +458,13 @@ export type ExpenseRow = {
   categoryEn: string;
   recurringId: string | null;
   source: string;
+  fund: string | null;
 };
 
 export async function getExpenseYear(b: Building, year: number) {
   const [rows, recs] = await Promise.all([
     sql`
-      select e.id, e.spent_on, e.amount, e.description, e.recurring_id, e.for_month, e.units, e.source, c.name_ar, c.name_en
+      select e.id, e.spent_on, e.amount, e.description, e.recurring_id, e.for_month, e.units, e.source, e.fee_type_id, c.name_ar, c.name_en
       from jeeran.expenses e left join jeeran.expense_categories c on c.id = e.category_id
       where e.building_id = ${b.id} and e.spent_on >= ${`${year}-01-01`}::date and e.spent_on < ${`${year + 1}-01-01`}::date
       order by e.spent_on desc, e.created_at desc`,
@@ -514,6 +519,7 @@ export async function getExpenseYear(b: Building, year: number) {
     categoryEn: r.name_en ?? "",
     recurringId: r.recurring_id ?? null,
     source: r.source,
+    fund: r.fee_type_id ?? null,
   }));
   return { recurring, expenses };
 }
@@ -646,13 +652,24 @@ export async function getFlatEdit(b: Building, number: number) {
   };
 }
 
-export type PendingClaim = { id: string; flat: number; amount: number; at: string; payer: string | null; coversFrom: Month | null; coversTo: Month | null };
+export type PendingClaim = {
+  id: string;
+  flat: number;
+  amount: number;
+  at: string;
+  payer: string | null;
+  coversFrom: Month | null;
+  coversTo: Month | null;
+  project: { ar: string; en: string } | null;
+};
 
 /** Residents' "I've paid" messages waiting for the admin, newest first. */
 export async function getPendingClaims(b: Building): Promise<PendingClaim[]> {
   const rows = await sql`
-    select p.id, f.number, p.amount, p.created_at, c.name, p.covers_from, p.covers_to
+    select p.id, f.number, p.amount, p.created_at, c.name, p.covers_from, p.covers_to,
+      case when ft.kind = 'one_off' then ft.name_ar end as project_ar, case when ft.kind = 'one_off' then ft.name_en end as project_en
     from jeeran.payments p join jeeran.flats f on f.id = p.flat_id left join jeeran.contacts c on c.id = p.payer_contact_id
+      left join jeeran.fee_types ft on ft.id = p.fee_type_id
     where p.building_id = ${b.id} and p.status = 'pending'
     order by p.created_at desc`;
   return rows.map((r) => ({
@@ -663,6 +680,7 @@ export async function getPendingClaims(b: Building): Promise<PendingClaim[]> {
     payer: r.name ?? null,
     coversFrom: r.covers_from ? monthFromDate(iso(r.covers_from)) : null,
     coversTo: r.covers_to ? monthFromDate(iso(r.covers_to)) : null,
+    project: r.project_ar ? { ar: r.project_ar, en: r.project_en } : null,
   }));
 }
 

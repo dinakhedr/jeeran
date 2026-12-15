@@ -31,3 +31,22 @@ export function whatsappHref(phone: string): string {
   else if (d.startsWith("0")) d = `20${d.slice(1)}`; // Egyptian local number
   return `https://wa.me/${d}`;
 }
+
+type Contact = { name: string; phone: string | null; end?: string | null };
+
+/**
+ * WhatsApp reminder for a late flat: to the tenant if the flat is rented, otherwise the owner.
+ * Returns null when nobody has a phone saved.
+ */
+export function reminderHref(
+  t: Messages,
+  flat: { number: number; status: string | null; unpaid: number; owner: Contact | null; tenants: Contact[] },
+  locale: "ar" | "en",
+  instapayLink: string | null,
+): string | null {
+  const tenant = flat.tenants.find((x) => !x.end && x.phone);
+  const to = flat.status === "rented" && tenant ? tenant : flat.owner?.phone ? flat.owner : tenant;
+  if (!to?.phone) return null;
+  const text = t.remindText(to.name.split(/\s+/)[0], flat.number, money(flat.unpaid, t, locale), instapayLink ?? "");
+  return `${whatsappHref(to.phone)}?text=${encodeURIComponent(text)}`;
+}

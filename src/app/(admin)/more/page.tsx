@@ -43,6 +43,20 @@ export default async function MorePage() {
           </span>
           <ChevronForward color="#7A7C9A" />
         </Link>
+        <Link href="/projects" className="flex items-center gap-2.5 border-b border-line py-2.5 text-ink no-underline">
+          <span className="flex min-w-0 grow flex-col">
+            <span className="truncate text-16 font-bold text-indigo">{t.projects}</span>
+            <span className="truncate text-12 text-muted">{t.projectsSubtitle}</span>
+          </span>
+          <ChevronForward color="#7A7C9A" />
+        </Link>
+        <Link href="/reports" className="flex items-center gap-2.5 border-b border-line py-2.5 text-ink no-underline">
+          <span className="flex min-w-0 grow flex-col">
+            <span className="truncate text-16 font-bold text-indigo">{t.reports}</span>
+            <span className="truncate text-12 text-muted">{t.reportsSubtitle}</span>
+          </span>
+          <ChevronForward color="#7A7C9A" />
+        </Link>
         <Link href="/fees" className="flex items-center gap-2.5 py-2.5 text-ink no-underline">
           <span className="flex min-w-0 grow flex-col">
             <span className="truncate text-16 font-bold text-indigo">{t.feesAndFunds}</span>

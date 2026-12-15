@@ -2,9 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getBuilding, todayCairo } from "@/lib/data";
+import { currentMonth, getBuilding, todayCairo } from "@/lib/data";
 import { sql } from "@/lib/db";
 import { monthToDate } from "@/lib/ledger";
+import { getOwnerProjects } from "@/lib/project-data";
 import { requireResident, signInResident, signOutResident } from "@/lib/resident";
 import { claimOptions } from "@/lib/resident-data";
 
@@ -56,4 +57,25 @@ export async function cancelClaim(form: FormData) {
   }
   revalidatePath("/", "layout");
   redirect("/me");
+}
+
+/** Owners only: "I've paid" towards a project, the next instalment or the rest of their share. */
+export async function claimProject(form: FormData) {
+  const r = await requireResident();
+  if (r.role !== "owner") redirect("/me");
+  const b = await getBuilding(r.buildingId);
+  if (!b || b.id !== r.buildingId) redirect("/me");
+  const id = String(form.get("project") ?? "");
+  const choice = String(form.get("choice") ?? "");
+  const p = (await getOwnerProjects(b, r.flatId, currentMonth())).find((x) => x.id === id);
+  const leftCents = p ? Math.round((p.share - p.paid) * 100) : 0;
+  const cents = choice === "next" ? (p?.next?.leftCents ?? 0) : choice === "all" ? leftCents : 0;
+  if (!p || cents <= 0) redirect("/me/projects?error=claim");
+  const [{ n }] = await sql`select count(*)::int as n from jeeran.payments where flat_id = ${r.flatId} and status = 'pending'`;
+  if (n >= 3) redirect("/me/projects?error=tooManyClaims");
+  await sql`
+    insert into jeeran.payments (building_id, flat_id, fee_type_id, paid_on, amount, method, status, payer_contact_id, source, claimed_by)
+    values (${b.id}, ${r.flatId}, ${p.feeTypeId}, ${todayCairo()}, ${cents / 100}, 'instapay', 'pending', ${r.contactId}, 'resident', ${r.codeId})`;
+  revalidatePath("/", "layout");
+  redirect("/me/projects?saved=claim");
 }

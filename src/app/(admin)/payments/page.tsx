@@ -61,6 +61,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
                   <span className="truncate text-12 text-muted">
                     {[
                       when(c.at),
+                      c.project ? (locale === "ar" ? c.project.ar : c.project.en) : null,
                       c.coversFrom !== null && c.coversTo !== null
                         ? t.coversRange(monthLabel(c.coversFrom, t, true), monthLabel(c.coversTo, t, true))
                         : null,
@@ -149,7 +150,8 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
                 r.coversFrom !== null && r.coversTo !== null
                   ? t.coversRange(monthLabel(r.coversFrom, t, true), monthLabel(r.coversTo, t, true))
                   : null;
-              const sub = [day(r.paidOn), r.method === "unknown" ? null : methodName(r.method), covers].filter(Boolean).join(" · ");
+              const project = r.project ? (locale === "ar" ? r.project.ar : r.project.en) : null;
+              const sub = [day(r.paidOn), project, r.method === "unknown" ? null : methodName(r.method), covers].filter(Boolean).join(" · ");
               return (
                 <details key={r.id} className="group border-t border-line">
                   <summary className="flex cursor-pointer list-none items-center gap-2.5 py-2.5 [&::-webkit-details-marker]:hidden">
