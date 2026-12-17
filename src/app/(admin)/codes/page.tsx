@@ -44,6 +44,7 @@ export default async function CodesPage({ searchParams }: PageProps<"/codes">) {
                     hasPhone={p.hasPhone}
                     codeSince={p.codeSince}
                     lastUsed={p.lastUsed}
+                    active={p.active}
                     signInUrl={signInUrl}
                   />
                 ))}

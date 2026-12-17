@@ -184,6 +184,21 @@ export async function getFlatSummaries(b: Building, upTo: Month): Promise<FlatSu
   });
 }
 
+/** All-time money: balance now, everything collected and spent, and the first year with records. */
+export async function getTotals(b: Building) {
+  const [r] = await sql`select
+      (select opening_balance from jeeran.buildings where id = ${b.id})
+        + coalesce((select sum(amount) from jeeran.balance_adjustments where building_id = ${b.id}), 0) as base,
+      coalesce((select sum(amount) from jeeran.payments where building_id = ${b.id} and status = 'confirmed'), 0) as collected,
+      coalesce((select sum(amount) from jeeran.expenses where building_id = ${b.id}), 0) as spent,
+      extract(year from least(
+        (select min(paid_on) from jeeran.payments where building_id = ${b.id}),
+        (select min(spent_on) from jeeran.expenses where building_id = ${b.id})))::int as first_year`;
+  const collected = Number(r.collected);
+  const spent = Number(r.spent);
+  return { balance: Number(r.base) + collected - spent, collected, spent, firstYear: r.first_year === null ? null : Number(r.first_year) };
+}
+
 export async function getOverview(b: Building, viewMonth: Month, upTo: Month) {
   const from = `${yearOf(viewMonth)}-${String((viewMonth % 12) + 1).padStart(2, "0")}-01`;
   const [[totals], [monthTotals], flats] = await Promise.all([
@@ -716,6 +731,8 @@ export type CodePerson = {
   hasPhone: boolean;
   codeSince: string | null;
   lastUsed: string | null;
+  /** False for a tenant whose tenancy has an end date: shown with a label, no code. */
+  active: boolean;
 };
 
 /** Access codes screen: every flat's current owner and tenants, and whether each has a working code. */
@@ -724,16 +741,16 @@ export async function getCodeList(b: Building) {
     sql`select f.id, f.number, fl.level, fl.name_ar, fl.name_en from jeeran.flats f join jeeran.floors fl on fl.id = f.floor_id
         where f.building_id = ${b.id} order by fl.level, f.number`,
     sql`
-      select x.flat_id, x.contact_id, x.role, c.name, c.phone, a.created_at, a.last_used_at
+      select x.flat_id, x.contact_id, x.role, x.end_date, c.name, c.phone, a.created_at, a.last_used_at
       from (
-        select flat_id, contact_id, 'owner' as role, start_date from jeeran.ownerships where end_date is null
+        select flat_id, contact_id, 'owner' as role, start_date, end_date from jeeran.ownerships where end_date is null
         union all
-        select flat_id, contact_id, 'tenant' as role, start_date from jeeran.tenancies where end_date is null or end_date >= current_date
+        select flat_id, contact_id, 'tenant' as role, start_date, end_date from jeeran.tenancies
       ) x
       join jeeran.contacts c on c.id = x.contact_id
       left join jeeran.access_codes a on a.flat_id = x.flat_id and a.contact_id = x.contact_id and a.role = x.role and a.revoked_at is null
       where c.building_id = ${b.id}
-      order by x.role, x.start_date nulls first`,
+      order by x.role, x.end_date nulls first, x.start_date desc nulls last`,
   ]);
   return flats.map((f) => ({
     number: Number(f.number),
@@ -750,6 +767,7 @@ export async function getCodeList(b: Building) {
           hasPhone: !!p.phone && String(p.phone).replace(/\D/g, "").length >= 7,
           codeSince: p.created_at ? (p.created_at as Date).toISOString() : null,
           lastUsed: p.last_used_at ? (p.last_used_at as Date).toISOString() : null,
+          active: p.end_date === null,
         }),
       ),
   }));
