@@ -32,6 +32,7 @@ export const en = {
   // home
   buildingBalance: "Building balance",
   currentBalance: "Current balance",
+  yearOpening: "Opening balance",
   totalPayments: "Total payments",
   totalExpenses: "Total expenses",
   sinceYear: (y: number) => `Since ${y}`,
@@ -434,6 +435,7 @@ export const ar: Messages = {
 
   buildingBalance: "رصيد العمارة",
   currentBalance: "الرصيد الحالي",
+  yearOpening: "رصيد أول السنة",
   totalPayments: "إجمالي المدفوعات",
   totalExpenses: "إجمالي المصروفات",
   sinceYear: (y: number) => `منذ ${y}`,
