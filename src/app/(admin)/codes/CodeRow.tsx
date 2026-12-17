@@ -15,6 +15,7 @@ type Props = {
   hasPhone: boolean;
   codeSince: string | null;
   lastUsed: string | null;
+  active: boolean;
   signInUrl: string;
 };
 
@@ -28,7 +29,7 @@ export function CodeRow(p: Props) {
   const t = p.locale === "ar" ? ar : en;
   const [state, action, pending] = useActionState(createAccessCode, undefined);
   const [copied, setCopied] = useState(false);
-  const roleCls = p.role === "owner" ? "bg-owner-soft text-indigo" : "bg-tenant-soft text-tenant-ink";
+  const roleCls = p.role === "owner" ? "bg-green-badge text-green-ink" : "bg-tenant-soft text-tenant-ink";
   const status = p.codeSince
     ? [t.codeMade(day(p.codeSince, t.monthsShort)), p.lastUsed ? t.usedOn(day(p.lastUsed, t.monthsShort)) : null].filter(Boolean).join(" · ")
     : t.noCodeYet;
@@ -46,10 +47,12 @@ export function CodeRow(p: Props) {
       <div className="flex items-center gap-2.5">
         <span className={`shrink-0 rounded-full px-2.5 py-[3px] text-12 font-bold ${roleCls}`}>{p.role === "owner" ? t.owner : t.tenant}</span>
         <span className="flex min-w-0 grow flex-col">
-          <span className="truncate text-15 font-semibold">{p.name}</span>
-          <span className="truncate text-12 text-muted">{p.hasPhone ? status : t.addPhoneFirst}</span>
+          <span className={`truncate text-15 font-semibold ${p.active ? "" : "text-muted"}`}>{p.name}</span>
+          <span className="truncate text-12 text-muted">{!p.active ? (p.codeSince ? status : t.noCodeInactive) : p.hasPhone ? status : t.addPhoneFirst}</span>
         </span>
-        {p.hasPhone ? (
+        {!p.active ? (
+          <span className="shrink-0 rounded-full bg-[#E4E4EC] px-2.5 py-[3px] text-12 font-bold text-muted">{t.inactive}</span>
+        ) : p.hasPhone ? (
           <form action={action} className="shrink-0">
             {hidden}
             <button type="submit" disabled={pending} className="h-9 rounded-xl bg-lilac px-3 text-13 font-bold text-indigo disabled:opacity-60">
