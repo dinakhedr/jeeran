@@ -198,6 +198,10 @@ export async function getTotals(b: Building, year?: number) {
                 and paid_on >= ${from}::date and paid_on < ${to}::date), 0) as collected,
       coalesce((select sum(amount) from jeeran.expenses where building_id = ${b.id}
                 and spent_on >= ${from}::date and spent_on < ${to}::date), 0) as spent,
+      (select opening_balance from jeeran.buildings where id = ${b.id})
+        + coalesce((select sum(amount) from jeeran.balance_adjustments where building_id = ${b.id} and made_on < ${from}::date), 0)
+        + coalesce((select sum(amount) from jeeran.payments where building_id = ${b.id} and status = 'confirmed' and paid_on < ${from}::date), 0)
+        - coalesce((select sum(amount) from jeeran.expenses where building_id = ${b.id} and spent_on < ${from}::date), 0) as opening,
       extract(year from least(
         (select min(paid_on) from jeeran.payments where building_id = ${b.id}),
         (select min(spent_on) from jeeran.expenses where building_id = ${b.id})))::int as first_year`;
@@ -207,6 +211,8 @@ export async function getTotals(b: Building, year?: number) {
     spent: Number(r.spent),
     period: year ?? (r.first_year === null ? null : Number(r.first_year)),
     yearOnly: !!year,
+    /** Balance on 1 January of that year; only shown when a year is given. */
+    opening: year ? Number(r.opening) : null,
   };
 }
 
