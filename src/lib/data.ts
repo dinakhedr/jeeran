@@ -224,13 +224,18 @@ export async function getFlatDetail(b: Building, number: number, upTo: Month) {
   const rates: Rate[] = fee
     ? d.rates.filter((r) => r.fee_type_id === fee.id).map((r) => ({ amount: Number(r.amount), unit: r.unit, effectiveFrom: monthFromDate(iso(r.effective_from)) }))
     : [];
-  for (let y = yearOf(upTo); y >= firstYear; y--) {
+  // Next year is shown too, so payments made ahead land on their months.
+  // Its ledger is for display only: unpaid and credit stay as of upTo.
+  const nextYear = yearOf(upTo) + 1;
+  const ahead = flatLedger(d, f.id, b.duesStart, month(nextYear, 12));
+  for (let y = nextYear; y >= firstYear; y--) {
     const months: YearHistory["months"] = [];
     let due = 0;
     let paid = 0;
     if (y >= yearOf(b.duesStart)) {
+      const states = y > yearOf(upTo) ? ahead.states : l.states;
       for (let m = month(y, 1); m <= month(y, 12); m++) {
-        const s = l.states.filter((x) => x.month === m);
+        const s = states.filter((x) => x.month === m);
         const md = s.reduce((a, x) => a + x.dueCents, 0) / 100;
         const mp = s.reduce((a, x) => a + x.paidCents, 0) / 100;
         months.push({ month: m, due: md, paid: mp, charged: s.length > 0 });
