@@ -9,13 +9,16 @@ import { currentBuilding } from "@/lib/building";
 import { currentMonth, getFlatSummaries, getPaymentRows, getPendingClaims, getYearRange } from "@/lib/data";
 import { amount, money, monthLabel } from "@/lib/format";
 import { getI18n } from "@/lib/i18n";
+import { month, yearOf } from "@/lib/ledger";
 
 export default async function PaymentsPage({ searchParams }: PageProps<"/payments">) {
   const [{ locale, t }, building] = await Promise.all([getI18n(), currentBuilding()]);
   if (!building) redirect("/more");
-  const years = await getYearRange(building);
+  const thisYear = yearOf(currentMonth());
+  // Next year too, so payments made ahead can be found.
+  const years = [thisYear + 1, ...(await getYearRange(building))];
   const { y } = await searchParams;
-  const year = years.includes(Number(y)) ? Number(y) : years[0];
+  const year = years.includes(Number(y)) ? Number(y) : thisYear;
   const [rows, flatList, claims] = await Promise.all([
     getPaymentRows(building, year),
     getFlatSummaries(building, currentMonth()),
@@ -29,7 +32,8 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
   // Ground first, going up, like the Flats screen.
   const flats = [...flatList].sort((a, b) => a.floorLevel - b.floorLevel || a.number - b.number);
   const total = rows.reduce((s, r) => s + r.amount, 0);
-  const months = [...new Set(rows.map((r) => r.month))];
+  // Every month of the year, January first.
+  const months = Array.from({ length: 12 }, (_, i) => month(year, i + 1));
   const methodName = (m: string) => (m === "instapay" ? t.instapay : m === "cash" ? t.cash : t.unknownMethod);
   const day = (iso: string) => `${Number(iso.slice(8, 10))} ${t.monthsShort[Number(iso.slice(5, 7)) - 1]}`;
 
@@ -92,7 +96,6 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
         </section>
       )}
       <YearTabs years={years} current={year} base="/payments" />
-      {months.length === 0 && <p className="m-0 rounded-[18px] bg-white p-4 text-14 text-muted">{t.nothingYet}</p>}
       {months.map((m) => {
         const list = rows.filter((r) => r.month === m);
         const paidBy = new Map<number, number>();
@@ -104,7 +107,9 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
                 <span className="truncate text-15 font-bold text-indigo">{monthLabel(m, t)}</span>
                 <span className="truncate text-12 text-muted">{t.flatsPaidOf(paidBy.size, flats.length)}</span>
               </span>
-              <span className="shrink-0 whitespace-nowrap text-14 font-bold text-green-ink">{money(list.reduce((s, r) => s + r.amount, 0), t, locale)}</span>
+              <span className={`shrink-0 whitespace-nowrap text-14 font-bold ${list.length ? "text-green-ink" : "text-faint"}`}>
+                {money(list.reduce((s, r) => s + r.amount, 0), t, locale)}
+              </span>
               <ChevronDown color="#7A7C9A" className="shrink-0 transition-transform group-open/month:rotate-180" />
             </summary>
             <div className="grid grid-cols-4 gap-2 pb-3">
@@ -140,6 +145,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
                 );
               })}
             </div>
+            {list.length > 0 && (
             <details className="group/list border-t border-line">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-3 text-14 font-bold text-indigo [&::-webkit-details-marker]:hidden">
                 <span className="truncate">{`${t.paymentDetails} · ${t.nPayments(list.length)}`}</span>
@@ -188,6 +194,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
               );
             })}
             </details>
+            )}
           </details>
         );
       })}

@@ -184,6 +184,38 @@ export async function getFlatSummaries(b: Building, upTo: Month): Promise<FlatSu
   });
 }
 
+/** All-time money: balance now, everything collected and spent, and the first year with records. */
+export async function getTotals(b: Building, year?: number) {
+  // With a year, collected and spent cover that year only; the balance is always all-time.
+  const from = year ? `${year}-01-01` : "1900-01-01";
+  const to = year ? `${year + 1}-01-01` : "9999-01-01";
+  const [r] = await sql`select
+      (select opening_balance from jeeran.buildings where id = ${b.id})
+        + coalesce((select sum(amount) from jeeran.balance_adjustments where building_id = ${b.id}), 0)
+        + coalesce((select sum(amount) from jeeran.payments where building_id = ${b.id} and status = 'confirmed'), 0)
+        - coalesce((select sum(amount) from jeeran.expenses where building_id = ${b.id}), 0) as balance,
+      coalesce((select sum(amount) from jeeran.payments where building_id = ${b.id} and status = 'confirmed'
+                and paid_on >= ${from}::date and paid_on < ${to}::date), 0) as collected,
+      coalesce((select sum(amount) from jeeran.expenses where building_id = ${b.id}
+                and spent_on >= ${from}::date and spent_on < ${to}::date), 0) as spent,
+      (select opening_balance from jeeran.buildings where id = ${b.id})
+        + coalesce((select sum(amount) from jeeran.balance_adjustments where building_id = ${b.id} and made_on < ${from}::date), 0)
+        + coalesce((select sum(amount) from jeeran.payments where building_id = ${b.id} and status = 'confirmed' and paid_on < ${from}::date), 0)
+        - coalesce((select sum(amount) from jeeran.expenses where building_id = ${b.id} and spent_on < ${from}::date), 0) as opening,
+      extract(year from least(
+        (select min(paid_on) from jeeran.payments where building_id = ${b.id}),
+        (select min(spent_on) from jeeran.expenses where building_id = ${b.id})))::int as first_year`;
+  return {
+    balance: Number(r.balance),
+    collected: Number(r.collected),
+    spent: Number(r.spent),
+    period: year ?? (r.first_year === null ? null : Number(r.first_year)),
+    yearOnly: !!year,
+    /** Balance on 1 January of that year; only shown when a year is given. */
+    opening: year ? Number(r.opening) : null,
+  };
+}
+
 export async function getOverview(b: Building, viewMonth: Month, upTo: Month) {
   const from = `${yearOf(viewMonth)}-${String((viewMonth % 12) + 1).padStart(2, "0")}-01`;
   const [[totals], [monthTotals], flats] = await Promise.all([
@@ -646,7 +678,7 @@ export async function getFlatEdit(b: Building, number: number) {
     where f.building_id = ${b.id} and f.number = ${number}`;
   if (!flat) return null;
   const [statuses, owners, tenants] = await Promise.all([
-    sql`select status, valid_from from jeeran.flat_statuses where flat_id = ${flat.id} order by valid_from desc`,
+    sql`select id, status, valid_from from jeeran.flat_statuses where flat_id = ${flat.id} order by valid_from desc`,
     sql`select o.id, c.id as contact_id, c.name, c.phone, o.start_date, o.end_date
         from jeeran.ownerships o join jeeran.contacts c on c.id = o.contact_id
         where o.flat_id = ${flat.id} order by o.end_date desc nulls first, o.start_date desc nulls last`,
@@ -669,7 +701,7 @@ export async function getFlatEdit(b: Building, number: number) {
     number: Number(flat.number),
     floorAr: String(flat.name_ar),
     floorEn: String(flat.name_en),
-    statuses: statuses.map((s) => ({ status: s.status as Status, from: iso(s.valid_from) })),
+    statuses: statuses.map((s) => ({ id: String(s.id), status: s.status as Status, from: iso(s.valid_from) })),
     owner: ownersP.find((o) => !o.end) ?? null,
     pastOwners: ownersP.filter((o) => o.end),
     tenants: tenantsP.filter((x) => !x.end),
@@ -716,6 +748,8 @@ export type CodePerson = {
   hasPhone: boolean;
   codeSince: string | null;
   lastUsed: string | null;
+  /** False for a tenant whose tenancy has an end date: shown with a label, no code. */
+  active: boolean;
 };
 
 /** Access codes screen: every flat's current owner and tenants, and whether each has a working code. */
@@ -724,16 +758,16 @@ export async function getCodeList(b: Building) {
     sql`select f.id, f.number, fl.level, fl.name_ar, fl.name_en from jeeran.flats f join jeeran.floors fl on fl.id = f.floor_id
         where f.building_id = ${b.id} order by fl.level, f.number`,
     sql`
-      select x.flat_id, x.contact_id, x.role, c.name, c.phone, a.created_at, a.last_used_at
+      select x.flat_id, x.contact_id, x.role, x.end_date, c.name, c.phone, a.created_at, a.last_used_at
       from (
-        select flat_id, contact_id, 'owner' as role, start_date from jeeran.ownerships where end_date is null
+        select flat_id, contact_id, 'owner' as role, start_date, end_date from jeeran.ownerships where end_date is null
         union all
-        select flat_id, contact_id, 'tenant' as role, start_date from jeeran.tenancies where end_date is null or end_date >= current_date
+        select flat_id, contact_id, 'tenant' as role, start_date, end_date from jeeran.tenancies
       ) x
       join jeeran.contacts c on c.id = x.contact_id
       left join jeeran.access_codes a on a.flat_id = x.flat_id and a.contact_id = x.contact_id and a.role = x.role and a.revoked_at is null
       where c.building_id = ${b.id}
-      order by x.role, x.start_date nulls first`,
+      order by x.role, x.end_date nulls first, x.start_date desc nulls last`,
   ]);
   return flats.map((f) => ({
     number: Number(f.number),
@@ -750,6 +784,7 @@ export async function getCodeList(b: Building) {
           hasPhone: !!p.phone && String(p.phone).replace(/\D/g, "").length >= 7,
           codeSince: p.created_at ? (p.created_at as Date).toISOString() : null,
           lastUsed: p.last_used_at ? (p.last_used_at as Date).toISOString() : null,
+          active: p.end_date === null,
         }),
       ),
   }));

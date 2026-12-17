@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
+import { BalanceCard } from "@/components/BalanceCard";
 import { LangSwitch } from "@/components/LangSwitch";
 import { Money } from "@/components/Money";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { YearTabs } from "@/components/YearTabs";
 import { currentBuilding } from "@/lib/building";
-import { currentMonth, getYearRange } from "@/lib/data";
+import { currentMonth, getTotals, getYearRange } from "@/lib/data";
 import { amount } from "@/lib/format";
 import { getI18n } from "@/lib/i18n";
 import { monthNumber, yearOf } from "@/lib/ledger";
@@ -16,7 +17,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
   const years = await getYearRange(building);
   const { y } = await searchParams;
   const year = years.includes(Number(y)) ? Number(y) : yearOf(currentMonth());
-  const r = await getYearReport(building, year);
+  const [r, totals] = await Promise.all([getYearReport(building, year), getTotals(building)]);
   const name = (x: { nameAr: string; nameEn: string }) => (locale === "ar" ? x.nameAr : x.nameEn);
   const card = "flex flex-col rounded-[18px] bg-white px-4 pt-3.5 pb-1";
   const row = "flex items-center gap-2.5 border-t border-line py-2.5";
@@ -28,6 +29,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
       <ScreenHeader title={t.reports} subtitle={t.reportsSubtitle} backHref="/more" backLabel={t.back}>
         <LangSwitch locale={locale} t={t} />
       </ScreenHeader>
+      <BalanceCard totals={totals} label={t.currentBalance} t={t} locale={locale} />
       <YearTabs years={years} current={year} base="/reports" />
 
       <div className="grid grid-cols-2 gap-2.5">

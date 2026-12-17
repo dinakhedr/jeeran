@@ -31,6 +31,14 @@ export const en = {
 
   // home
   buildingBalance: "Building balance",
+  currentBalance: "Current balance",
+  yearOpening: "Opening balance",
+  totalPayments: "Total payments",
+  totalExpenses: "Total expenses",
+  sinceYear: (y: number) => `Since ${y}`,
+  inYear: (y: number) => `In ${y}`,
+  monthExpenses: (m: string) => `Expenses in ${m}`,
+  noExpensesMonth: "No expenses this month",
   previousMonth: "Previous month",
   nextMonth: "Next month",
   collected: "Collected",
@@ -65,6 +73,7 @@ export const en = {
   tenant: "Tenant",
   active: "Active",
   inactive: "Inactive",
+  noCodeInactive: "No codes for past tenants",
   since: (when: string) => `Since ${when}`,
   until: (when: string) => `Until ${when}`,
   flatsPaidOf: (n: number, total: number) => `${n} of ${total} flats paid`,
@@ -236,6 +245,12 @@ export const en = {
 
   // flat editing
   editFlat: "Edit flat",
+  unsavedChanges: "Unsaved changes",
+  noChangesYet: "No changes yet",
+  addAction: "Add",
+  addStatusChange: "Add status change",
+  pastTenants: "Past tenants",
+  newTenant: "New tenant",
   personName: "Name",
   phone: "Phone",
   phoneHint: "Optional",
@@ -252,6 +267,8 @@ export const en = {
   flatStatus: "Flat status",
   statusFrom: "From month",
   statusHistory: "Status history",
+  editStatusRow: "Edit status",
+  deleteStatusRow: "Delete status",
   changeStatus: "Change status",
   statusHint: "The status on the 1st of each month decides if it pays",
   pastOwners: "Past owners",
@@ -264,6 +281,8 @@ export const en = {
     ownerDate: "The new owner's date must be after the current owner's",
     endDate: "The move-out date must be after the move-in date",
     status: "Pick a status and a month",
+    statusMonth: "Another status already starts that month",
+    lastStatus: "A flat needs at least one status",
   } as Record<string, string>,
 
   // milestone 3: residents and access codes
@@ -415,6 +434,14 @@ export const ar: Messages = {
   more: "المزيد",
 
   buildingBalance: "رصيد العمارة",
+  currentBalance: "الرصيد الحالي",
+  yearOpening: "رصيد أول السنة",
+  totalPayments: "إجمالي المدفوعات",
+  totalExpenses: "إجمالي المصروفات",
+  sinceYear: (y: number) => `منذ ${y}`,
+  inYear: (y: number) => `في ${y}`,
+  monthExpenses: (m: string) => `مصروفات ${m}`,
+  noExpensesMonth: "لا توجد مصروفات هذا الشهر",
   previousMonth: "الشهر السابق",
   nextMonth: "الشهر التالي",
   collected: "المحصّل",
@@ -447,6 +474,7 @@ export const ar: Messages = {
   tenant: "المستأجر",
   active: "نشط",
   inactive: "غير نشط",
+  noCodeInactive: "لا أكواد للمستأجر السابق",
   since: (when: string) => `منذ ${when}`,
   until: (when: string) => `حتى ${when}`,
   flatsPaidOf: (n: number, total: number) => `دفعت ${n} من ${total} شقة`,
@@ -616,6 +644,12 @@ export const ar: Messages = {
 
   // flat editing
   editFlat: "تعديل الشقة",
+  unsavedChanges: "تعديلات لم تُحفظ",
+  noChangesYet: "لا توجد تعديلات",
+  addAction: "إضافة",
+  addStatusChange: "إضافة تغيير حالة",
+  pastTenants: "مستأجرون سابقون",
+  newTenant: "مستأجر جديد",
   personName: "الاسم",
   phone: "رقم الموبايل",
   phoneHint: "اختياري",
@@ -632,6 +666,8 @@ export const ar: Messages = {
   flatStatus: "حالة الشقة",
   statusFrom: "من شهر",
   statusHistory: "سجل الحالة",
+  editStatusRow: "تعديل الحالة",
+  deleteStatusRow: "حذف الحالة",
   changeStatus: "تغيير الحالة",
   statusHint: "الحالة في أول كل شهر تحدد إن كانت تدفع",
   pastOwners: "ملاك سابقون",
@@ -644,6 +680,8 @@ export const ar: Messages = {
     ownerDate: "تاريخ المالك الجديد يجب أن يكون بعد تاريخ المالك الحالي",
     endDate: "تاريخ الخروج يجب أن يكون بعد تاريخ السكن",
     status: "اختر الحالة والشهر",
+    statusMonth: "في حالة تانية بتبدأ في نفس الشهر",
+    lastStatus: "لازم يكون للشقة حالة واحدة على الأقل",
   } as Record<string, string>,
 
   // milestone 3: residents and access codes

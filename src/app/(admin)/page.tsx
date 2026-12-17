@@ -2,10 +2,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ChevronBack, ChevronDown, ChevronForward, LogoMark, WhatsAppIcon } from "@/components/Icons";
 import { LangSwitch } from "@/components/LangSwitch";
+import { BalanceCard } from "@/components/BalanceCard";
 import { Money } from "@/components/Money";
 import { getAdmin } from "@/lib/auth";
 import { currentBuilding } from "@/lib/building";
-import { currentMonth, getOverview, getPendingClaims } from "@/lib/data";
+import { currentMonth, getOverview, getPendingClaims, getTotals } from "@/lib/data";
 import { money, monthLabel, reminderHref } from "@/lib/format";
 import { getI18n } from "@/lib/i18n";
 import { monthFromDate, monthNumber, yearOf, type Month } from "@/lib/ledger";
@@ -19,7 +20,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const { m } = await searchParams;
   let view = typeof m === "string" && /^\d{4}-\d{2}$/.test(m) ? monthFromDate(`${m}-01`) : now;
   if (view > now) view = now;
-  const [o, claims] = await Promise.all([getOverview(building, view, now), getPendingClaims(building)]);
+  const [o, claims, totals] = await Promise.all([getOverview(building, view, now), getPendingClaims(building), getTotals(building, yearOf(now))]);
   const name = locale === "ar" ? building.nameAr : building.nameEn;
   const floor = (f: { floorAr: string; floorEn: string }) => (locale === "ar" ? f.floorAr : f.floorEn);
 
@@ -48,10 +49,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
         </div>
       </div>
 
-      <div className="flex flex-col gap-1 rounded-[22px] bg-indigo px-[18px] py-3.5 text-white">
-        <span className="text-15 text-lilac">{t.buildingBalance}</span>
-        <span className="text-38 font-bold text-amber">{money(o.balance, t, locale)}</span>
-      </div>
+      <BalanceCard totals={totals} label={t.buildingBalance} t={t} locale={locale} />
 
       <div className="flex items-center justify-between gap-2 rounded-[14px] bg-white p-1">
         <Link href={`/?m=${param(view - 1)}`} aria-label={t.previousMonth} className="flex h-10 w-11 items-center justify-center rounded-[10px] bg-lilac">
