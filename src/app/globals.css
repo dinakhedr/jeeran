@@ -112,4 +112,23 @@ html[lang="ar"] {
   [dir="rtl"] select {
     background-position: left 14px center;
   }
+
+  /*
+   * iOS Safari draws date and month pickers with their own minimum width,
+   * so they spill out of the card, and an empty one has no text height.
+   * Drop the native look so they fill their box like every other input.
+   */
+  input[type="date"],
+  input[type="month"] {
+    appearance: none;
+    -webkit-appearance: none;
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+  }
+  input[type="date"]::-webkit-date-and-time-value,
+  input[type="month"]::-webkit-date-and-time-value {
+    min-height: 1.4em;
+    text-align: start;
+  }
 }
