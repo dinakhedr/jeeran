@@ -35,6 +35,77 @@ function personFields(form: FormData, n: number) {
   return { name: name as string, phone: phone || null };
 }
 
+/**
+ * The Edit flat screen's one Save: names and phones of the owner and tenants,
+ * tenants' move-in dates, and any status rows opened for editing. Everything
+ * is checked first, then written in one transaction.
+ */
+export async function saveFlat(form: FormData) {
+  const { flat } = await flatContext(form);
+  const n = flat.number;
+  const people: { contactId: string; name: string; phone: string | null }[] = [];
+  const starts: { tenancyId: string; contactId: string; start: string }[] = [];
+
+  const person = (prefix: string, contactId: string | null) => {
+    const name = parseText(form.get(`${prefix}_name`), 80);
+    const phone = parsePhone(form.get(`${prefix}_phone`));
+    if (!contactId || !name) fail(n, "personName");
+    if (phone === null) fail(n, "phone");
+    people.push({ contactId: contactId!, name: name!, phone: phone || null });
+  };
+
+  const ownerContact = form.get("owner_contact") ? parseId(form.get("owner_contact")) : undefined;
+  if (ownerContact !== undefined) person("owner", ownerContact);
+
+  for (const raw of form.getAll("tenancy")) {
+    const id = parseId(raw);
+    if (!id) fail(n, "personName");
+    const contactId = parseId(form.get(`t_${id}_contact`));
+    person(`t_${id}`, contactId);
+    const startRaw = form.get(`t_${id}_start`);
+    const start = startRaw ? parseDate(startRaw) : null;
+    if (startRaw && !start) fail(n, "date");
+    if (start) starts.push({ tenancyId: id!, contactId: contactId!, start });
+  }
+
+  const rows: { id: string; status: string; from: string }[] = [];
+  for (const raw of form.getAll("statusRow")) {
+    const id = parseId(raw);
+    const status = oneOf(form.get(`s_${id}_status`), ["owner", "rented", "empty"] as const);
+    const from = parseMonth(form.get(`s_${id}_from`));
+    if (!id || !status || !from) fail(n, "status");
+    rows.push({ id: id!, status: status!, from: from! });
+  }
+
+  // Every contact must belong to this flat, and status months must stay unique.
+  for (const p of people) {
+    const [linked] = await sql`
+      select 1 from jeeran.ownerships where flat_id = ${flat.id} and contact_id = ${p.contactId}
+      union all select 1 from jeeran.tenancies where flat_id = ${flat.id} and contact_id = ${p.contactId}`;
+    if (!linked) fail(n, "personName");
+  }
+  if (rows.length) {
+    const existing = await sql`select id, valid_from from jeeran.flat_statuses where flat_id = ${flat.id}`;
+    const months = existing.map((r) => rows.find((x) => x.id === String(r.id))?.from ?? new Date(r.valid_from).toISOString().slice(0, 10));
+    if (new Set(months).size !== months.length) fail(n, "statusMonth");
+  }
+
+  await sql.begin(async (tx) => {
+    for (const p of people) await tx`update jeeran.contacts set name = ${p.name}, phone = ${p.phone} where id = ${p.contactId}`;
+    for (const x of starts) {
+      await tx`update jeeran.tenancies set start_date = ${x.start} where id = ${x.tenancyId} and flat_id = ${flat.id} and contact_id = ${x.contactId}`;
+    }
+    // Two passes so swapping two rows' months doesn't trip the unique rule mid-way.
+    for (const r of rows) {
+      await tx`update jeeran.flat_statuses set valid_from = valid_from + interval '100 years' where id = ${r.id} and flat_id = ${flat.id}`;
+    }
+    for (const r of rows) {
+      await tx`update jeeran.flat_statuses set status = ${r.status}, valid_from = ${r.from} where id = ${r.id} and flat_id = ${flat.id}`;
+    }
+  });
+  ok(n);
+}
+
 /** Fix the name or phone of someone linked to this flat. */
 export async function updatePerson(form: FormData) {
   const { flat } = await flatContext(form);
@@ -120,9 +191,9 @@ export async function updateFlatStatus(form: FormData) {
 }
 
 /** Remove one row of the status history. The flat always keeps at least one. */
-export async function deleteFlatStatus(form: FormData) {
+export async function deleteFlatStatus(statusId: string, form: FormData) {
   const { flat } = await flatContext(form);
-  const id = parseId(form.get("id"));
+  const id = parseId(statusId);
   if (!id) fail(flat.number, "status");
   const [{ n }] = await sql`select count(*)::int as n from jeeran.flat_statuses where flat_id = ${flat.id}`;
   if (n <= 1) fail(flat.number, "lastStatus");

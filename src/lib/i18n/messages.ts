@@ -236,6 +236,12 @@ export const en = {
 
   // flat editing
   editFlat: "Edit flat",
+  unsavedChanges: "Unsaved changes",
+  noChangesYet: "No changes yet",
+  addAction: "Add",
+  addStatusChange: "Add status change",
+  pastTenants: "Past tenants",
+  newTenant: "New tenant",
   personName: "Name",
   phone: "Phone",
   phoneHint: "Optional",
@@ -620,6 +626,12 @@ export const ar: Messages = {
 
   // flat editing
   editFlat: "تعديل الشقة",
+  unsavedChanges: "تعديلات لم تُحفظ",
+  noChangesYet: "لا توجد تعديلات",
+  addAction: "إضافة",
+  addStatusChange: "إضافة تغيير حالة",
+  pastTenants: "مستأجرون سابقون",
+  newTenant: "مستأجر جديد",
   personName: "الاسم",
   phone: "رقم الموبايل",
   phoneHint: "اختياري",
