@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { PlusIcon } from "@/components/Icons";
+import { PencilIcon, PlusIcon, TrashIcon } from "@/components/Icons";
 import { LangSwitch } from "@/components/LangSwitch";
 import { Money } from "@/components/Money";
 import { SavedNotice } from "@/components/Notice";
 import { ScreenHeader } from "@/components/ScreenHeader";
+import { feeBanner } from "@/components/styles";
 import { addRate, deleteRate } from "@/lib/actions/money";
 import { currentBuilding } from "@/lib/building";
 import { currentMonth, getFees } from "@/lib/data";
@@ -19,7 +20,7 @@ export default async function FeesPage({ searchParams }: PageProps<"/fees">) {
   const now = currentMonth();
   // Projects keep their own funds and live on the Projects screen.
   const fees = (await getFees(building, now)).filter((f) => f.kind === "regular");
-  const row = "flex items-center gap-2.5 border-t border-line py-2.5";
+  const row = "flex items-center gap-2 border-t border-line py-2";
 
   return (
     <>
@@ -40,105 +41,124 @@ export default async function FeesPage({ searchParams }: PageProps<"/fees">) {
         ]
           .filter(Boolean)
           .join(", ");
+        const banner = feeBanner[f.color] ?? feeBanner.indigo;
         return (
-          <section key={f.id} className="flex flex-col rounded-[18px] bg-white px-4 pt-3.5 pb-1">
-            <div className="flex items-center gap-2.5 pb-2.5">
+          <section key={f.id} className="flex flex-col overflow-hidden rounded-[18px] bg-white">
+            <div className={`flex items-center gap-2.5 px-4 py-3.5 ${banner.bg}`}>
               <span className="flex min-w-0 grow flex-col">
-                <span className="truncate text-17 font-bold text-indigo">{locale === "ar" ? f.nameAr : f.nameEn}</span>
-                <span className="text-12 text-muted">{t.fundBalance}</span>
+                <h2 className={`m-0 truncate text-19 font-bold ${banner.fg}`}>{locale === "ar" ? f.nameAr : f.nameEn}</h2>
+                <span className={`text-13 ${banner.sub}`}>{t.fundBalance}</span>
               </span>
-              <Money value={f.balance} currency={t.currency} className="text-20 font-bold text-indigo" currencyClassName="text-12 font-semibold text-muted" />
+              <Money value={f.balance} currency={t.currency} className={`text-22 font-bold ${banner.fg}`} currencyClassName={`text-13 font-semibold ${banner.fg}`} />
             </div>
 
-            <div className="flex items-center justify-between border-t border-line pt-2.5 pb-1">
-              <span className="text-14 font-bold">{t.rates}</span>
-            </div>
-            {f.rates.map((r) => {
-              const upcoming = r.from > now;
-              return (
-                <div key={r.id} className={row}>
-                  <span className="flex min-w-0 grow flex-col">
-                    <span className="truncate text-15 font-semibold">{t.ratePer(money(r.amount, t, locale), t.units[r.unit])}</span>
-                    <span className="truncate text-12 text-muted">{t.fromMonth(monthLabel(r.from, t, true))}</span>
+            <div className="flex flex-col px-4 pt-1 pb-3.5">
+              <span className="pt-2.5 pb-1.5 text-15 font-bold">{t.rates}</span>
+              {f.rates.map((r) => {
+                const upcoming = r.from > now;
+                return (
+                  <div key={r.id} className={`${row} min-h-[60px]`}>
+                    <span className="flex min-w-0 grow flex-col">
+                      <span className="truncate text-16 font-bold">{t.ratePer(money(r.amount, t, locale), t.units[r.unit])}</span>
+                      <span className="truncate text-13 text-muted">{t.fromMonth(monthLabel(r.from, t, true))}</span>
+                    </span>
+                    {upcoming && <span className="shrink-0 rounded-full bg-amber-soft px-2.5 py-[3px] text-13 font-bold text-amber-dark">{t.upcoming}</span>}
+                    {r.id === currentId && <span className="shrink-0 rounded-full bg-green-badge px-2.5 py-[3px] text-13 font-bold text-green-ink">{t.current}</span>}
+                    {upcoming && (
+                      <form action={deleteRate} className="shrink-0">
+                        <input type="hidden" name="id" value={r.id} />
+                        <button
+                          type="submit"
+                          aria-label={t.deleteRate}
+                          title={t.deleteRate}
+                          className="flex h-11 w-11 items-center justify-center rounded-xl bg-red-soft text-red-ink"
+                        >
+                          <TrashIcon size={20} />
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                );
+              })}
+              <details className="group border-t border-line">
+                <summary className="flex cursor-pointer list-none items-center gap-1.5 py-3 text-15 font-bold text-indigo [&::-webkit-details-marker]:hidden">
+                  <PlusIcon size={14} />
+                  {t.addRate}
+                </summary>
+                <form action={addRate} className="flex flex-col gap-2 pb-3">
+                  <input type="hidden" name="fee" value={f.id} />
+                  <div className="flex gap-2">
+                    <input
+                      name="amount"
+                      required
+                      inputMode="decimal"
+                      dir="ltr"
+                      placeholder={t.amount}
+                      className="h-11 w-0 grow rounded-[10px] border-[1.5px] border-lilac-2 px-3 text-15 font-semibold"
+                    />
+                    <select name="unit" defaultValue="month" className="h-11 w-0 grow rounded-[10px] border-[1.5px] border-lilac-2 bg-white px-2 text-15 font-semibold">
+                      {(["month", "quarter", "year"] as const).map((u) => (
+                        <option key={u} value={u}>
+                          {t.unitsChoice[u]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="month"
+                      name="from"
+                      required
+                      defaultValue={monthToDate(now + 1).slice(0, 7)}
+                      className="h-11 w-0 grow rounded-[10px] border-[1.5px] border-lilac-2 px-3 text-15 font-semibold"
+                    />
+                    <button type="submit" className="h-11 shrink-0 rounded-[10px] bg-indigo px-4 text-15 font-bold text-white">
+                      {t.save}
+                    </button>
+                  </div>
+                </form>
+              </details>
+
+              <div className="mt-1 flex flex-col gap-2.5 rounded-[14px] bg-past-soft px-3.5 py-3">
+                <span className="text-13 font-bold text-muted">{t.settings}</span>
+                <div className="flex items-start gap-2">
+                  <span className="shrink-0 text-14 font-bold">{t.whoPays}</span>
+                  <span className="flex min-w-0 grow flex-col items-end text-end">
+                    <span className="truncate text-14 text-muted">{t.nOfFlats(f.payingFlats, f.totalFlats)}</span>
+                    {summary && <span className="max-w-full truncate text-12 text-faint">{summary}</span>}
+                    {exempt.length > 0 && <span className="max-w-full truncate text-12 text-faint">{`${t.ruleExempt}: ${exempt.join(", ")}`}</span>}
                   </span>
-                  {upcoming && <span className="shrink-0 rounded-full bg-amber-soft px-2.5 py-[3px] text-12 font-bold text-amber-dark">{t.upcoming}</span>}
-                  {r.id === currentId && <span className="shrink-0 rounded-full bg-green-badge px-2.5 py-[3px] text-12 font-bold text-green-ink">{t.current}</span>}
-                  {upcoming && (
-                    <form action={deleteRate} className="shrink-0">
-                      <input type="hidden" name="id" value={r.id} />
-                      <button type="submit" className="rounded-[10px] bg-red-soft px-2.5 py-1.5 text-12 font-bold text-red-ink">
-                        {t.remove}
-                      </button>
-                    </form>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="shrink-0 text-14 font-bold">{t.due}</span>
+                  <span className="grow truncate text-end text-14 text-muted">{t.dueSummary(f.dueDay, f.graceDays)}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="shrink-0 text-14 font-bold">{t.payOptions}</span>
+                  <span className="flex grow flex-wrap justify-end gap-1">
+                    {f.payOptions.map((u) => (
+                      <span key={u} className="rounded-full bg-lilac px-2.5 py-[3px] text-13 font-bold text-indigo">
+                        {t.unitsChoice[u]}
+                      </span>
+                    ))}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="min-w-0 grow truncate text-14 font-bold">{t.prepayRow}</span>
+                  {f.allowPrepayNextYear ? (
+                    <span className="shrink-0 rounded-full bg-green-badge px-2.5 py-[3px] text-13 font-bold text-green-ink">{t.allowed}</span>
+                  ) : (
+                    <span className="shrink-0 rounded-full bg-[#E4E4EC] px-2.5 py-[3px] text-13 font-bold text-muted">{t.prepayOff}</span>
                   )}
                 </div>
-              );
-            })}
-            <details className="group border-t border-line">
-              <summary className="flex cursor-pointer list-none items-center gap-1.5 py-2.5 text-14 font-bold text-indigo [&::-webkit-details-marker]:hidden">
-                <PlusIcon size={14} />
-                {t.addRate}
-              </summary>
-              <form action={addRate} className="flex flex-col gap-2 pb-3">
-                <input type="hidden" name="fee" value={f.id} />
-                <div className="flex gap-2">
-                  <input
-                    name="amount"
-                    required
-                    inputMode="decimal"
-                    dir="ltr"
-                    placeholder={t.amount}
-                    className="h-11 w-0 grow rounded-[10px] border-[1.5px] border-lilac-2 px-3 text-15 font-semibold"
-                  />
-                  <select name="unit" defaultValue="month" className="h-11 w-0 grow rounded-[10px] border-[1.5px] border-lilac-2 bg-white px-2 text-15 font-semibold">
-                    {(["month", "quarter", "year"] as const).map((u) => (
-                      <option key={u} value={u}>
-                        {t.unitsChoice[u]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="month"
-                    name="from"
-                    required
-                    defaultValue={monthToDate(now + 1).slice(0, 7)}
-                    className="h-11 w-0 grow rounded-[10px] border-[1.5px] border-lilac-2 px-3 text-15 font-semibold"
-                  />
-                  <button type="submit" className="h-11 shrink-0 rounded-[10px] bg-indigo px-4 text-15 font-bold text-white">
-                    {t.save}
-                  </button>
-                </div>
-              </form>
-            </details>
-
-            <div className={row}>
-              <span className="flex min-w-0 grow flex-col">
-                <span className="truncate text-14 font-bold">
-                  {t.whoPays} <span className="font-semibold text-muted">· {t.nOfFlats(f.payingFlats, f.totalFlats)}</span>
-                </span>
-                {summary && <span className="truncate text-12 text-muted">{summary}</span>}
-                {exempt.length > 0 && <span className="truncate text-12 text-muted">{`${t.ruleExempt}: ${exempt.join(", ")}`}</span>}
-              </span>
-              <Link href={`/fees/${f.id}`} className="shrink-0 rounded-xl bg-lilac px-3 py-2 text-13 font-bold text-indigo no-underline">
-                {t.edit}
+              </div>
+              <Link
+                href={`/fees/${f.id}/edit`}
+                className="mt-3 flex h-[46px] items-center justify-center gap-2 rounded-xl bg-lilac text-15 font-bold text-indigo no-underline"
+              >
+                <PencilIcon size={18} />
+                {t.editTypeAndSettings}
               </Link>
-            </div>
-            <div className={row}>
-              <span className="shrink-0 text-14 font-bold">{t.due}</span>
-              <span className="grow truncate text-end text-14 text-muted">{t.dueRule}</span>
-            </div>
-            <div className={`${row} flex-wrap`}>
-              <span className="shrink-0 text-14 font-bold">{t.payOptions}</span>
-              <span className="flex grow justify-end gap-1">
-                {(["month", "quarter", "year"] as const).map((u) => (
-                  <span key={u} className="rounded-full bg-lilac px-2.5 py-[3px] text-12 font-bold text-indigo">
-                    {t.unitsChoice[u]}
-                  </span>
-                ))}
-              </span>
-              <span className="w-full truncate text-12 text-faint">{t.noPrepayNewYear}</span>
             </div>
           </section>
         );

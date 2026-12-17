@@ -2,7 +2,8 @@
  * Dues ledger: pure functions, no database. Months are integers
  * (year * 12 + monthIndex), amounts are whole piastres (cents) to avoid
  * floating point drift. Rules from the feature spec:
- *  - dues accrue monthly, due on the 1st, no grace period;
+ *  - dues accrue monthly, due on the fee's due day plus its grace period
+ *    (1st of the month, no grace, unless the treasurer changes it);
  *  - a quarterly or yearly rate is split into equal monthly shares;
  *  - a flat owes a month if its status on the 1st is a paying status
  *    (or it has an "always" override, and never with "exempt");
@@ -26,6 +27,18 @@ export const fromCents = (c: number) => c / 100;
 export function monthFromDate(d: string | Date): Month {
   const s = typeof d === "string" ? d : d.toISOString().slice(0, 10);
   return month(Number(s.slice(0, 4)), Number(s.slice(5, 7)));
+}
+
+/**
+ * The last month whose dues are owed on `today` (YYYY-MM-DD): a month is owed
+ * once its due day plus the grace period has passed. Day 1 with no grace
+ * means the current month is owed from its first day.
+ */
+export function lastOwedMonth(today: string, dueDay = 1, graceDays = 0): Month {
+  const t = Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1, Number(today.slice(8, 10)));
+  let m = monthFromDate(today);
+  while (Date.UTC(yearOf(m), monthNumber(m) - 1, dueDay + graceDays) > t) m--;
+  return m;
 }
 
 export function monthToDate(m: Month): string {
