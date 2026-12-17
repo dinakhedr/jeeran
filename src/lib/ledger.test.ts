@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allocate, charges, month, monthlyShareCents, openMonths, selectedCents, toggleThrough, type Rate } from "./ledger";
+import { allocate, charges, lastOwedMonth, month, monthlyShareCents, openMonths, selectedCents, toggleThrough, type Rate } from "./ledger";
 
 const rates: Rate[] = [
   { amount: 100, unit: "quarter", effectiveFrom: month(2025, 1) },
@@ -89,5 +89,18 @@ describe("record payment month picking", () => {
   it("ignores paid and uncharged months", () => {
     expect(toggleThrough(ms, month(2026, 3), month(2026, 1))).toBe(month(2026, 3));
     expect(toggleThrough(ms, month(2026, 3), month(2026, 4))).toBe(month(2026, 3));
+  });
+});
+
+describe("lastOwedMonth", () => {
+  it("owes this month from the 1st with no grace", () => {
+    expect(lastOwedMonth("2026-12-01")).toBe(month(2026, 12));
+  });
+  it("waits for the due day and the grace period", () => {
+    expect(lastOwedMonth("2026-12-09", 5, 5)).toBe(month(2026, 11));
+    expect(lastOwedMonth("2026-12-10", 5, 5)).toBe(month(2026, 12));
+  });
+  it("a long grace reaches back more than one month", () => {
+    expect(lastOwedMonth("2027-02-10", 1, 45)).toBe(month(2026, 12));
   });
 });

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { currentBuilding } from "@/lib/building";
-import { currentMonth, todayCairo } from "@/lib/data";
+import { currentMonth, FEE_COLORS, todayCairo } from "@/lib/data";
 import { sql } from "@/lib/db";
 import { monthToDate, month, yearOf } from "@/lib/ledger";
 import { oneOf, parseAmount, parseDate, parseId, parseInt, parseMonth, parseText, payDate } from "@/lib/validate";
@@ -42,13 +42,14 @@ export async function recordPayment(_: FormState, form: FormData): Promise<FormS
   if ((form.get("coversFrom") && !coversFrom) || (form.get("coversTo") && !coversTo) || (coversFrom && coversTo && coversFrom > coversTo)) {
     return { error: "months" };
   }
-  // No prepaying into a new year.
-  if (coversTo && coversTo > monthToDate(month(yearOf(currentMonth()), 12))) return { error: "months" };
   if (form.get("note") && !note) return { error: "note" };
 
   const [flat] = await sql`select id from jeeran.flats where building_id = ${b.id} and number = ${number}`;
-  const [fee] = await sql`select id from jeeran.fee_types where building_id = ${b.id} and id = ${feeId} and active`;
+  const [fee] = await sql`select id, allow_prepay_next_year from jeeran.fee_types where building_id = ${b.id} and id = ${feeId} and active`;
   if (!flat || !fee) return { error: "flat" };
+  // A payment covers this year at most, or next year too if the fee allows prepaying.
+  const lastYear = yearOf(currentMonth()) + (fee.allow_prepay_next_year ? 1 : 0);
+  if (coversTo && coversTo > monthToDate(month(lastYear, 12))) return { error: "months" };
   if (payer) {
     const [ok] = await sql`
       select 1 from jeeran.ownerships where flat_id = ${flat.id} and contact_id = ${payer}
@@ -252,6 +253,32 @@ export async function saveWhoPays(form: FormData) {
   });
   done();
   redirect("/fees?saved=whoPays");
+}
+
+/** Name, banner colour and payment rules of a fee type. Rates and who pays have their own screens. */
+export async function updateFeeType(_: FormState, form: FormData): Promise<FormState> {
+  const b = await context();
+  const feeId = parseId(form.get("fee"));
+  const nameAr = parseText(form.get("nameAr"), 60);
+  const nameEn = parseText(form.get("nameEn"), 60);
+  const color = oneOf(form.get("color"), FEE_COLORS);
+  const payOptions = (["month", "quarter", "year"] as const).filter((u) => form.get(`pay_${u}`) === "on");
+  const dueDay = parseInt(form.get("dueDay"), 1, 28);
+  const graceDays = parseInt(form.get("graceDays") || "0", 0, 60);
+  const prepay = form.get("prepay") === "on";
+  if (!feeId) redirect("/fees");
+  if (!nameAr || !nameEn) return { error: "name" };
+  if (!color) return { error: "invalid" };
+  if (payOptions.length === 0) return { error: "payOptions" };
+  if (dueDay === null) return { error: "dueDay" };
+  if (graceDays === null) return { error: "graceDays" };
+  const rows = await sql`
+    update jeeran.fee_types set name_ar = ${nameAr}, name_en = ${nameEn}, color = ${color},
+      pay_options = ${payOptions}::jeeran.rate_unit[], due_day = ${dueDay}, grace_days = ${graceDays}, allow_prepay_next_year = ${prepay}
+    where id = ${feeId} and building_id = ${b.id} and kind = 'regular' returning id`;
+  if (rows.length === 0) redirect("/fees");
+  done();
+  redirect("/fees?saved=fee");
 }
 
 export async function addFeeType(_: FormState, form: FormData): Promise<FormState> {
