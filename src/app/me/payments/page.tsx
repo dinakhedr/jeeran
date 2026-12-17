@@ -41,7 +41,9 @@ export default async function MyPaymentsPage() {
           const full = y.due > 0 && y.paid + 0.004 >= y.due;
           const badge = full
             ? { text: t.paidInFull, cls: "bg-green-badge text-green-ink" }
-            : y.paid <= 0.004
+            : y.paid <= 0.004 && y.year > yearOf(data.now)
+              ? { text: t.upcoming, cls: "bg-[#E4E4EC] text-muted" }
+              : y.paid <= 0.004
               ? { text: ledgerYear ? t.unpaid : t.noPayments, cls: ledgerYear ? "bg-red-soft text-red-ink" : "bg-[#E4E4EC] text-muted" }
               : { text: t.partPaid, cls: "bg-amber-soft text-amber-dark" };
           return (

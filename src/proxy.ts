@@ -20,7 +20,8 @@ export async function proxy(request: NextRequest) {
       },
     },
   });
-  await supabase.auth.getUser();
+  // Refreshes an expired session; a valid one is checked locally, with no call to Supabase Auth.
+  await supabase.auth.getClaims();
   return response;
 }
 

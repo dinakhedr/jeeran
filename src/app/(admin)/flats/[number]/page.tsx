@@ -55,9 +55,10 @@ function PersonCard({ p, role, t }: { p: Person; role: "owner" | "tenant" | "pas
   );
 }
 
-function badge(y: YearHistory, ledgerYear: boolean, t: Messages) {
-  if (y.due <= 0.004 && y.paid <= 0.004) return { text: t.notCharged, cls: "bg-[#E4E4EC] text-muted" };
+function badge(y: YearHistory, ledgerYear: boolean, t: Messages, upcoming = false) {
+  if (y.due <= 0.004 && y.paid <= 0.004) return { text: upcoming ? t.upcoming : t.notCharged, cls: "bg-[#E4E4EC] text-muted" };
   if (y.paid + 0.004 >= y.due) return { text: t.paidInFull, cls: "bg-green-badge text-green-ink" };
+  if (upcoming && y.paid <= 0.004) return { text: t.upcoming, cls: "bg-[#E4E4EC] text-muted" };
   if (y.paid <= 0.004) return { text: ledgerYear ? t.unpaid : t.noPayments, cls: ledgerYear ? "bg-red-soft text-red-ink" : "bg-[#E4E4EC] text-muted" };
   return { text: t.partPaid, cls: "bg-amber-soft text-amber-dark" };
 }
@@ -151,7 +152,7 @@ export default async function FlatPage({ params, searchParams }: PageProps<"/fla
         <h2 className="m-0 pb-1.5 text-16 font-bold text-indigo">{t.paymentHistory}</h2>
         {flat.years.map((y) => {
           const ledgerYear = y.year >= ledgerStart;
-          const b = badge(y, ledgerYear, t);
+          const b = badge(y, ledgerYear, t, y.year > yearOf(now));
           const label = flat.labels.get(y.year);
           return (
             <details key={y.year} open={y.year === yearOf(now)} className="group border-t border-line">

@@ -1,6 +1,7 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { newToken, normalizeCode, normalizePhone, sha256, verifyCode } from "./codes";
 import { sql } from "./db";
 
@@ -29,8 +30,8 @@ export type Resident = {
 
 const iso = (d: unknown) => (d instanceof Date ? d.toISOString().slice(0, 10) : d ? String(d) : null);
 
-/** The signed-in resident, or null. The code must still be active and the person still owner or tenant. */
-export async function getResident(): Promise<Resident | null> {
+/** The signed-in resident, or null. Looked up once per request. The code must still be active and the person still owner or tenant. */
+export const getResident = cache(async (): Promise<Resident | null> => {
   const token = (await cookies()).get(RESIDENT_COOKIE)?.value;
   if (!token || token.length > 100) return null;
   const [r] = await sql`
@@ -60,7 +61,7 @@ export async function getResident(): Promise<Resident | null> {
     buildingId: r.building_id,
     since: r.role === "tenant" ? iso(r.tenancy_start) : null,
   };
-}
+});
 
 export async function requireResident(): Promise<Resident> {
   const r = await getResident();

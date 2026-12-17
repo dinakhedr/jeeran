@@ -38,10 +38,14 @@ export async function claimOptions(b: Building, r: Resident): Promise<{ feeId: s
     months,
     amount: fromCents(months.reduce((s, m) => s + left(m), 0)),
   });
+  // Only the ways to pay the treasurer allows for this fee. "All" stays within this year.
+  const [row] = await sql`select pay_options from jeeran.fee_types where id = ${fee.id}`;
+  const allowed = String(row?.pay_options ?? "{month,quarter,year}").replace(/[{}]/g, "").split(",");
+  const thisYear = open.filter((m) => yearOf(m) <= yearOf(now));
   const options: ClaimOption[] = [];
-  if (open.length >= 1) options.push(make("1", open.slice(0, 1)));
-  if (open.length > 3) options.push(make("3", open.slice(0, 3)));
-  if (open.length > 1) options.push(make("all", open));
+  if (allowed.includes("month") && open.length >= 1) options.push(make("1", open.slice(0, 1)));
+  if (allowed.includes("quarter") && open.length > 3) options.push(make("3", open.slice(0, 3)));
+  if (allowed.includes("year") && thisYear.length > 1) options.push(make("all", thisYear));
   return { feeId: fee.id, options };
 }
 
