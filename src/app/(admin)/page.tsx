@@ -20,7 +20,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const { m } = await searchParams;
   let view = typeof m === "string" && /^\d{4}-\d{2}$/.test(m) ? monthFromDate(`${m}-01`) : now;
   if (view > now) view = now;
-  const [o, claims, totals] = await Promise.all([getOverview(building, view, now), getPendingClaims(building), getTotals(building)]);
+  const [o, claims, totals] = await Promise.all([getOverview(building, view, now), getPendingClaims(building), getTotals(building, yearOf(now))]);
   const name = locale === "ar" ? building.nameAr : building.nameEn;
   const floor = (f: { floorAr: string; floorEn: string }) => (locale === "ar" ? f.floorAr : f.floorEn);
 

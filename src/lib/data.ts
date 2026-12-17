@@ -185,18 +185,29 @@ export async function getFlatSummaries(b: Building, upTo: Month): Promise<FlatSu
 }
 
 /** All-time money: balance now, everything collected and spent, and the first year with records. */
-export async function getTotals(b: Building) {
+export async function getTotals(b: Building, year?: number) {
+  // With a year, collected and spent cover that year only; the balance is always all-time.
+  const from = year ? `${year}-01-01` : "1900-01-01";
+  const to = year ? `${year + 1}-01-01` : "9999-01-01";
   const [r] = await sql`select
       (select opening_balance from jeeran.buildings where id = ${b.id})
-        + coalesce((select sum(amount) from jeeran.balance_adjustments where building_id = ${b.id}), 0) as base,
-      coalesce((select sum(amount) from jeeran.payments where building_id = ${b.id} and status = 'confirmed'), 0) as collected,
-      coalesce((select sum(amount) from jeeran.expenses where building_id = ${b.id}), 0) as spent,
+        + coalesce((select sum(amount) from jeeran.balance_adjustments where building_id = ${b.id}), 0)
+        + coalesce((select sum(amount) from jeeran.payments where building_id = ${b.id} and status = 'confirmed'), 0)
+        - coalesce((select sum(amount) from jeeran.expenses where building_id = ${b.id}), 0) as balance,
+      coalesce((select sum(amount) from jeeran.payments where building_id = ${b.id} and status = 'confirmed'
+                and paid_on >= ${from}::date and paid_on < ${to}::date), 0) as collected,
+      coalesce((select sum(amount) from jeeran.expenses where building_id = ${b.id}
+                and spent_on >= ${from}::date and spent_on < ${to}::date), 0) as spent,
       extract(year from least(
         (select min(paid_on) from jeeran.payments where building_id = ${b.id}),
         (select min(spent_on) from jeeran.expenses where building_id = ${b.id})))::int as first_year`;
-  const collected = Number(r.collected);
-  const spent = Number(r.spent);
-  return { balance: Number(r.base) + collected - spent, collected, spent, firstYear: r.first_year === null ? null : Number(r.first_year) };
+  return {
+    balance: Number(r.balance),
+    collected: Number(r.collected),
+    spent: Number(r.spent),
+    period: year ?? (r.first_year === null ? null : Number(r.first_year)),
+    yearOnly: !!year,
+  };
 }
 
 export async function getOverview(b: Building, viewMonth: Month, upTo: Month) {
