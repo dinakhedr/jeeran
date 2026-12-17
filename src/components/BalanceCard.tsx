@@ -2,7 +2,7 @@ import { Money } from "@/components/Money";
 import { money } from "@/lib/format";
 import type { Messages } from "@/lib/i18n/messages";
 
-type Totals = { balance: number; collected: number; spent: number; firstYear: number | null };
+type Totals = { balance: number; collected: number; spent: number; period: number | null; yearOnly: boolean };
 
 /** The building balance, with everything collected and spent so far under it. */
 export function BalanceCard({ totals, label, t, locale }: { totals: Totals; label: string; t: Messages; locale: "ar" | "en" }) {
@@ -10,7 +10,9 @@ export function BalanceCard({ totals, label, t, locale }: { totals: Totals; labe
     <div className="flex flex-col gap-1 rounded-[22px] bg-indigo px-[18px] py-3.5 text-white">
       <div className="flex items-center justify-between gap-2">
         <span className="truncate text-15 text-lilac">{label}</span>
-        {totals.firstYear !== null && <span className="shrink-0 text-12 text-lilac-2">{t.sinceYear(totals.firstYear)}</span>}
+        {totals.period !== null && (
+          <span className="shrink-0 text-12 text-lilac-2">{totals.yearOnly ? t.inYear(totals.period) : t.sinceYear(totals.period)}</span>
+        )}
       </div>
       <span className="text-38 font-bold text-amber">{money(totals.balance, t, locale)}</span>
       <div className="mt-1 grid grid-cols-2 gap-2.5 border-t border-white/15 pt-2.5">
