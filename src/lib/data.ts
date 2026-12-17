@@ -4,6 +4,7 @@ import {
   allocate,
   charges,
   fromCents,
+  lastOwedMonth,
   month,
   statusAt,
   monthFromDate,
@@ -13,6 +14,7 @@ import {
   type MonthState,
   type Override,
   type Rate,
+  type RateUnit,
   type Status,
   type StatusChange,
 } from "./ledger";
@@ -94,7 +96,7 @@ async function loadLedger(buildingId: string) {
         where f.building_id = ${buildingId} order by fl.level, f.number`,
     sql`select s.flat_id, s.status, s.valid_from from jeeran.flat_statuses s join jeeran.flats f on f.id = s.flat_id where f.building_id = ${buildingId}`,
     sql`select o.flat_id, o.fee_type_id, o.rule from jeeran.flat_fee_overrides o join jeeran.flats f on f.id = o.flat_id where f.building_id = ${buildingId}`,
-    sql`select id, paying_statuses from jeeran.fee_types where building_id = ${buildingId} and active and kind = 'regular'`,
+    sql`select id, paying_statuses, due_day, grace_days, allow_prepay_next_year from jeeran.fee_types where building_id = ${buildingId} and active and kind = 'regular'`,
     sql`select r.fee_type_id, r.amount, r.unit, r.effective_from from jeeran.fee_rates r join jeeran.fee_types t on t.id = r.fee_type_id where t.building_id = ${buildingId}`,
     sql`select flat_id, fee_type_id, paid_on, amount, covers_from, covers_to from jeeran.payments
         where building_id = ${buildingId} and status = 'confirmed' and flat_id is not null`,
@@ -131,6 +133,7 @@ function flatLedger(d: Loaded, flatId: string, duesStart: Month, upTo: Month) {
   let unpaid = 0;
   let credit = 0;
   let paidThrough: Month | null = null;
+  const today = todayCairo();
   for (const fee of d.feeTypes) {
     const rates: Rate[] = d.rates
       .filter((r) => r.fee_type_id === fee.id)
@@ -142,7 +145,9 @@ function flatLedger(d: Loaded, flatId: string, duesStart: Month, upTo: Month) {
       .reduce((s, p) => s + toCents(p.amount), 0);
     const a = allocate(list, paid);
     states.push(...a.months);
-    unpaid += a.unpaidCents;
+    // A month only counts as unpaid once its due day plus grace has passed.
+    const owedThrough = Math.min(upTo, lastOwedMonth(today, Number(fee.due_day ?? 1), Number(fee.grace_days ?? 0)));
+    unpaid += a.months.filter((x) => x.month <= owedThrough).reduce((s, x) => s + x.dueCents - x.paidCents, 0);
     credit += a.creditCents;
     paidThrough = paidThrough === null ? a.paidThrough : a.paidThrough === null ? paidThrough : Math.min(paidThrough, a.paidThrough);
   }
@@ -224,13 +229,18 @@ export async function getFlatDetail(b: Building, number: number, upTo: Month) {
   const rates: Rate[] = fee
     ? d.rates.filter((r) => r.fee_type_id === fee.id).map((r) => ({ amount: Number(r.amount), unit: r.unit, effectiveFrom: monthFromDate(iso(r.effective_from)) }))
     : [];
-  for (let y = yearOf(upTo); y >= firstYear; y--) {
+  // Next year is shown too, so payments made ahead land on their months.
+  // Its ledger is for display only: unpaid and credit stay as of upTo.
+  const nextYear = yearOf(upTo) + 1;
+  const ahead = flatLedger(d, f.id, b.duesStart, month(nextYear, 12));
+  for (let y = nextYear; y >= firstYear; y--) {
     const months: YearHistory["months"] = [];
     let due = 0;
     let paid = 0;
     if (y >= yearOf(b.duesStart)) {
+      const states = y > yearOf(upTo) ? ahead.states : l.states;
       for (let m = month(y, 1); m <= month(y, 12); m++) {
-        const s = l.states.filter((x) => x.month === m);
+        const s = states.filter((x) => x.month === m);
         const md = s.reduce((a, x) => a + x.dueCents, 0) / 100;
         const mp = s.reduce((a, x) => a + x.paidCents, 0) / 100;
         months.push({ month: m, due: md, paid: mp, charged: s.length > 0 });
@@ -349,7 +359,8 @@ export async function getRecordContext(b: Building, flatNumber: number, feeTypeI
   const f = d.flats.find((x) => x.number === flatNumber);
   const fee = d.feeTypes.find((x) => x.id === feeTypeId);
   if (!f || !fee) return null;
-  const endOfYear = month(yearOf(upTo), 12);
+  // A payment may reach into next year only if this fee allows it.
+  const endOfYear = month(yearOf(upTo) + (fee.allow_prepay_next_year ? 1 : 0), 12);
   const statuses: StatusChange[] = d.statuses
     .filter((s) => s.flat_id === f.id)
     .map((s) => ({ status: s.status as Status, from: monthFromDate(iso(s.valid_from)) }));
@@ -529,6 +540,10 @@ export async function listCategories(buildingId: string) {
   return rows.map((r) => ({ id: r.id as string, key: r.key as string, nameAr: r.name_ar as string, nameEn: r.name_en as string }));
 }
 
+export const FEE_COLORS = ["indigo", "violet", "amber", "green", "orange"] as const;
+export type FeeColor = (typeof FEE_COLORS)[number];
+const UNITS: RateUnit[] = ["month", "quarter", "year"];
+
 export type FeeRateRow = { id: string; amount: number; unit: "month" | "quarter" | "year"; from: Month };
 export type FeeTypeDetail = {
   id: string;
@@ -536,6 +551,11 @@ export type FeeTypeDetail = {
   nameEn: string;
   kind: string;
   payingStatuses: Status[];
+  color: FeeColor;
+  payOptions: RateUnit[];
+  dueDay: number;
+  graceDays: number;
+  allowPrepayNextYear: boolean;
   rates: FeeRateRow[];
   overrides: { flatId: string; number: number; rule: "exempt" | "always" }[];
   payingFlats: number;
@@ -546,7 +566,7 @@ export type FeeTypeDetail = {
 /** Fee types with rates, who pays, and each fund's balance. */
 export async function getFees(b: Building, at: Month): Promise<FeeTypeDetail[]> {
   const [types, rates, overrides, flats, statuses, sums, [base]] = await Promise.all([
-    sql`select id, name_ar, name_en, kind, paying_statuses from jeeran.fee_types where building_id = ${b.id} and active
+    sql`select id, name_ar, name_en, kind, paying_statuses, color, pay_options, due_day, grace_days, allow_prepay_next_year from jeeran.fee_types where building_id = ${b.id} and active
         order by kind, (select min(r.effective_from) from jeeran.fee_rates r where r.fee_type_id = jeeran.fee_types.id) nulls last, name_en`,
     sql`select r.id, r.fee_type_id, r.amount, r.unit, r.effective_from from jeeran.fee_rates r join jeeran.fee_types t on t.id = r.fee_type_id
         where t.building_id = ${b.id} order by r.effective_from desc`,
@@ -586,6 +606,11 @@ export async function getFees(b: Building, at: Month): Promise<FeeTypeDetail[]> 
       nameEn: t.name_en,
       kind: t.kind,
       payingStatuses: paying,
+      color: (FEE_COLORS as readonly string[]).includes(t.color) ? (t.color as FeeColor) : "indigo",
+      payOptions: UNITS.filter((u) => (parseArray(t.pay_options) as string[]).includes(u)),
+      dueDay: Number(t.due_day),
+      graceDays: Number(t.grace_days),
+      allowPrepayNextYear: Boolean(t.allow_prepay_next_year),
       rates: rates
         .filter((r) => r.fee_type_id === t.id)
         .map((r) => ({ id: r.id, amount: Number(r.amount), unit: r.unit, from: monthFromDate(iso(r.effective_from)) })),
