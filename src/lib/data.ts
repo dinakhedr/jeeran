@@ -646,7 +646,7 @@ export async function getFlatEdit(b: Building, number: number) {
     where f.building_id = ${b.id} and f.number = ${number}`;
   if (!flat) return null;
   const [statuses, owners, tenants] = await Promise.all([
-    sql`select status, valid_from from jeeran.flat_statuses where flat_id = ${flat.id} order by valid_from desc`,
+    sql`select id, status, valid_from from jeeran.flat_statuses where flat_id = ${flat.id} order by valid_from desc`,
     sql`select o.id, c.id as contact_id, c.name, c.phone, o.start_date, o.end_date
         from jeeran.ownerships o join jeeran.contacts c on c.id = o.contact_id
         where o.flat_id = ${flat.id} order by o.end_date desc nulls first, o.start_date desc nulls last`,
@@ -669,7 +669,7 @@ export async function getFlatEdit(b: Building, number: number) {
     number: Number(flat.number),
     floorAr: String(flat.name_ar),
     floorEn: String(flat.name_en),
-    statuses: statuses.map((s) => ({ status: s.status as Status, from: iso(s.valid_from) })),
+    statuses: statuses.map((s) => ({ id: String(s.id), status: s.status as Status, from: iso(s.valid_from) })),
     owner: ownersP.find((o) => !o.end) ?? null,
     pastOwners: ownersP.filter((o) => o.end),
     tenants: tenantsP.filter((x) => !x.end),

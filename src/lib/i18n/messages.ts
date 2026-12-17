@@ -252,6 +252,8 @@ export const en = {
   flatStatus: "Flat status",
   statusFrom: "From month",
   statusHistory: "Status history",
+  editStatusRow: "Edit status",
+  deleteStatusRow: "Delete status",
   changeStatus: "Change status",
   statusHint: "The status on the 1st of each month decides if it pays",
   pastOwners: "Past owners",
@@ -264,6 +266,8 @@ export const en = {
     ownerDate: "The new owner's date must be after the current owner's",
     endDate: "The move-out date must be after the move-in date",
     status: "Pick a status and a month",
+    statusMonth: "Another status already starts that month",
+    lastStatus: "A flat needs at least one status",
   } as Record<string, string>,
 
   // milestone 3: residents and access codes
@@ -632,6 +636,8 @@ export const ar: Messages = {
   flatStatus: "حالة الشقة",
   statusFrom: "من شهر",
   statusHistory: "سجل الحالة",
+  editStatusRow: "تعديل الحالة",
+  deleteStatusRow: "حذف الحالة",
   changeStatus: "تغيير الحالة",
   statusHint: "الحالة في أول كل شهر تحدد إن كانت تدفع",
   pastOwners: "ملاك سابقون",
@@ -644,6 +650,8 @@ export const ar: Messages = {
     ownerDate: "تاريخ المالك الجديد يجب أن يكون بعد تاريخ المالك الحالي",
     endDate: "تاريخ الخروج يجب أن يكون بعد تاريخ السكن",
     status: "اختر الحالة والشهر",
+    statusMonth: "في حالة تانية بتبدأ في نفس الشهر",
+    lastStatus: "لازم يكون للشقة حالة واحدة على الأقل",
   } as Record<string, string>,
 
   // milestone 3: residents and access codes

@@ -106,6 +106,30 @@ export async function endTenancy(form: FormData) {
   ok(flat.number);
 }
 
+/** Fix one row of the status history: its status or its start month. */
+export async function updateFlatStatus(form: FormData) {
+  const { flat } = await flatContext(form);
+  const id = parseId(form.get("id"));
+  const status = oneOf(form.get("status"), ["owner", "rented", "empty"] as const);
+  const from = parseMonth(form.get("from"));
+  if (!id || !status || !from) fail(flat.number, "status");
+  const [clash] = await sql`select 1 from jeeran.flat_statuses where flat_id = ${flat.id} and valid_from = ${from} and id <> ${id}`;
+  if (clash) fail(flat.number, "statusMonth");
+  await sql`update jeeran.flat_statuses set status = ${status}, valid_from = ${from} where id = ${id} and flat_id = ${flat.id}`;
+  ok(flat.number);
+}
+
+/** Remove one row of the status history. The flat always keeps at least one. */
+export async function deleteFlatStatus(form: FormData) {
+  const { flat } = await flatContext(form);
+  const id = parseId(form.get("id"));
+  if (!id) fail(flat.number, "status");
+  const [{ n }] = await sql`select count(*)::int as n from jeeran.flat_statuses where flat_id = ${flat.id}`;
+  if (n <= 1) fail(flat.number, "lastStatus");
+  await sql`delete from jeeran.flat_statuses where id = ${id} and flat_id = ${flat.id}`;
+  ok(flat.number);
+}
+
 /** Owner-occupied, rented or empty from the 1st of a month. */
 export async function setFlatStatus(form: FormData) {
   const { flat } = await flatContext(form);

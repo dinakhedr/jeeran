@@ -2,11 +2,11 @@ import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { ErrorNote, Field, SubmitButton } from "@/components/Form";
 import { inputCls } from "@/components/styles";
-import { ChevronDown } from "@/components/Icons";
+import { ChevronDown, PencilIcon, TrashIcon } from "@/components/Icons";
 import { LangSwitch } from "@/components/LangSwitch";
 import { SavedNotice } from "@/components/Notice";
 import { ScreenHeader } from "@/components/ScreenHeader";
-import { addTenant, changeOwner, endTenancy, setFlatStatus, updatePerson } from "@/lib/actions/flats";
+import { addTenant, changeOwner, deleteFlatStatus, endTenancy, setFlatStatus, updateFlatStatus, updatePerson } from "@/lib/actions/flats";
 import { currentBuilding } from "@/lib/building";
 import { getFlatEdit, todayCairo, type EditPerson } from "@/lib/data";
 import { monthLabel } from "@/lib/format";
@@ -197,10 +197,47 @@ export default async function EditFlatPage({ params, searchParams }: PageProps<"
           <>
             <span className="pt-1 text-13 font-bold text-muted">{t.statusHistory}</span>
             {flat.statuses.map((s) => (
-              <div key={s.from} className="flex items-center justify-between gap-2 rounded-xl bg-past-soft px-3 py-2.5">
-                <span className="truncate text-14 font-semibold">{t.statusName[s.status]}</span>
-                <span className="shrink-0 text-12 text-muted">{t.since(monthLabel(monthFromDate(s.from), t, true))}</span>
-              </div>
+              <details key={s.id} className="group rounded-xl bg-past-soft">
+                <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 py-2.5 [&::-webkit-details-marker]:hidden">
+                  <span className="grow truncate text-14 font-semibold">{t.statusName[s.status]}</span>
+                  <span className="shrink-0 text-12 text-muted">{t.since(monthLabel(monthFromDate(s.from), t, true))}</span>
+                  <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-indigo group-open:bg-indigo group-open:text-white">
+                    <PencilIcon size={15} />
+                  </span>
+                </summary>
+                <div className="flex flex-col gap-3 px-3 pb-3">
+                  <form action={updateFlatStatus} className="flex flex-col gap-3">
+                    <input type="hidden" name="flat" value={n} />
+                    <input type="hidden" name="id" value={s.id} />
+                    <Field label={t.flatStatus}>
+                      <select name="status" defaultValue={s.status} className={inputCls}>
+                        {(["owner", "rented", "empty"] as const).map((x) => (
+                          <option key={x} value={x}>
+                            {t.statusName[x]}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label={t.statusFrom}>
+                      <input type="month" name="from" required defaultValue={s.from.slice(0, 7)} className={inputCls} />
+                    </Field>
+                    <SubmitButton pendingText={t.saving}>{t.saveChanges}</SubmitButton>
+                  </form>
+                  {flat.statuses.length > 1 && (
+                    <form action={deleteFlatStatus}>
+                      <input type="hidden" name="flat" value={n} />
+                      <input type="hidden" name="id" value={s.id} />
+                      <button
+                        type="submit"
+                        className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-red-soft text-15 font-bold text-red-ink"
+                      >
+                        <TrashIcon size={18} />
+                        {t.deleteStatusRow}
+                      </button>
+                    </form>
+                  )}
+                </div>
+              </details>
             ))}
           </>
         )}
