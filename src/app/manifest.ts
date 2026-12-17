@@ -9,6 +9,13 @@ export default function manifest(): MetadataRoute.Manifest {
     display: "standalone",
     background_color: "#E9E8F2",
     theme_color: "#2B2D6E",
-    icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml" }],
+    // PNGs because Android and iOS ignore SVG for home screen icons.
+    // The maskable one keeps the buildings inside Android's safe zone.
+    icons: [
+      { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
+    ],
   };
 }
