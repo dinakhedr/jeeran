@@ -10,6 +10,7 @@ import {
   monthFromDate,
   toCents,
   yearOf,
+  type CreditMonth,
   type Month,
   type MonthState,
   type Override,
@@ -98,7 +99,7 @@ async function loadLedger(buildingId: string) {
     sql`select o.flat_id, o.fee_type_id, o.rule from jeeran.flat_fee_overrides o join jeeran.flats f on f.id = o.flat_id where f.building_id = ${buildingId}`,
     sql`select id, paying_statuses, due_day, grace_days, allow_prepay_next_year from jeeran.fee_types where building_id = ${buildingId} and active and kind = 'regular'`,
     sql`select r.fee_type_id, r.amount, r.unit, r.effective_from from jeeran.fee_rates r join jeeran.fee_types t on t.id = r.fee_type_id where t.building_id = ${buildingId}`,
-    sql`select flat_id, fee_type_id, paid_on, amount, covers_from, covers_to from jeeran.payments
+    sql`select flat_id, fee_type_id, paid_on, amount, covers_from, covers_to, credit_paid_on from jeeran.payments
         where building_id = ${buildingId} and status = 'confirmed' and flat_id is not null`,
     sql`select c.flat_id, c.amount from jeeran.flat_credits c join jeeran.flats f on f.id = c.flat_id where f.building_id = ${buildingId}`,
     sql`select o.flat_id, c.name, c.phone, c.other_phones, o.start_date, o.end_date
@@ -124,29 +125,51 @@ function person(r: Record<string, unknown>): Person {
   };
 }
 
-/** Dues for one flat across every regular fee type, from dues start to `upTo`. */
+/** Everything `allocate` needs for one flat and one fee, with charges up to `to`. */
+function feeInputs(d: Loaded, flatId: string, fee: Loaded["feeTypes"][number], duesStart: Month, to: Month) {
+  const statuses: StatusChange[] = d.statuses
+    .filter((s) => s.flat_id === flatId)
+    .map((s) => ({ status: s.status as Status, from: monthFromDate(iso(s.valid_from)) }));
+  const rates: Rate[] = d.rates
+    .filter((r) => r.fee_type_id === fee.id)
+    .map((r) => ({ amount: Number(r.amount), unit: r.unit, effectiveFrom: monthFromDate(iso(r.effective_from)) }));
+  const override = (d.overrides.find((o) => o.flat_id === flatId && o.fee_type_id === fee.id)?.rule ?? null) as Override;
+  const list = charges({ rates, statuses, payingStatuses: parseArray(fee.paying_statuses), override, from: duesStart, to });
+  const pays = d.payments.filter((p) => p.flat_id === flatId && p.fee_type_id === fee.id && monthFromDate(iso(p.paid_on)) >= duesStart);
+  const ordinary = pays.filter((p) => !p.credit_paid_on);
+  const covers = ordinary.filter((p) => p.covers_to).map((p) => monthFromDate(iso(p.covers_to)));
+  return {
+    list,
+    paid: ordinary.reduce((s, p) => s + toCents(p.amount), 0),
+    // Credit the treasurer allocated: each row belongs to one month.
+    pinned: pays.filter((p) => p.credit_paid_on).map((p) => ({ month: monthFromDate(iso(p.paid_on)), cents: toCents(p.amount) })),
+    coveredThrough: covers.length ? Math.max(...covers) : null,
+  };
+}
+
+/** The end of next year: as far as credit can be allocated. */
+const horizon = (m: Month) => month(yearOf(m) + 1, 12);
+
+/**
+ * Dues for one flat across every regular fee type, from dues start. Unpaid and
+ * credit are as of `upTo`; `states` runs to the end of next year, where only
+ * months paid ahead have money on them.
+ */
 function flatLedger(d: Loaded, flatId: string, duesStart: Month, upTo: Month) {
   const statuses: StatusChange[] = d.statuses
     .filter((s) => s.flat_id === flatId)
     .map((s) => ({ status: s.status as Status, from: monthFromDate(iso(s.valid_from)) }));
-  const states: MonthState[] = [];
+  const states: (MonthState & { owed: boolean })[] = [];
   let unpaid = 0;
   let credit = 0;
   let paidThrough: Month | null = null;
   const today = todayCairo();
   for (const fee of d.feeTypes) {
-    const rates: Rate[] = d.rates
-      .filter((r) => r.fee_type_id === fee.id)
-      .map((r) => ({ amount: Number(r.amount), unit: r.unit, effectiveFrom: monthFromDate(iso(r.effective_from)) }));
-    const override = (d.overrides.find((o) => o.flat_id === flatId && o.fee_type_id === fee.id)?.rule ?? null) as Override;
-    const list = charges({ rates, statuses, payingStatuses: parseArray(fee.paying_statuses), override, from: duesStart, to: upTo });
-    const paid = d.payments
-      .filter((p) => p.flat_id === flatId && p.fee_type_id === fee.id && monthFromDate(iso(p.paid_on)) >= duesStart)
-      .reduce((s, p) => s + toCents(p.amount), 0);
-    const a = allocate(list, paid);
-    states.push(...a.months);
+    const { list, paid, pinned, coveredThrough } = feeInputs(d, flatId, fee, duesStart, horizon(upTo));
+    const a = allocate(list, paid, { pinned, upTo, coveredThrough });
     // A month only counts as unpaid once its due day plus grace has passed.
     const owedThrough = Math.min(upTo, lastOwedMonth(today, Number(fee.due_day ?? 1), Number(fee.grace_days ?? 0)));
+    states.push(...a.months.map((x) => ({ ...x, owed: x.month <= owedThrough })));
     unpaid += a.months.filter((x) => x.month <= owedThrough).reduce((s, x) => s + x.dueCents - x.paidCents, 0);
     credit += a.creditCents;
     paidThrough = paidThrough === null ? a.paidThrough : a.paidThrough === null ? paidThrough : Math.min(paidThrough, a.paidThrough);
@@ -177,7 +200,7 @@ export async function getFlatSummaries(b: Building, upTo: Month): Promise<FlatSu
       unpaid: l.unpaid,
       credit: l.credit,
       paidThrough: l.paidThrough,
-      charged: l.states.length > 0,
+      charged: l.states.some((s) => s.month <= upTo),
       owner: owner ? person(owner) : null,
       tenants: d.tenants.filter((t) => t.flat_id === f.id).map(person),
     };
@@ -202,6 +225,8 @@ export async function getTotals(b: Building, year?: number) {
         + coalesce((select sum(amount) from jeeran.balance_adjustments where building_id = ${b.id} and made_on < ${from}::date), 0)
         + coalesce((select sum(amount) from jeeran.payments where building_id = ${b.id} and status = 'confirmed' and paid_on < ${from}::date), 0)
         - coalesce((select sum(amount) from jeeran.expenses where building_id = ${b.id} and spent_on < ${from}::date), 0) as opening,
+      coalesce((select sum(amount) from jeeran.payments where building_id = ${b.id} and status = 'confirmed'
+                and credit_paid_on < ${to}::date and paid_on >= ${to}::date), 0) as ahead,
       extract(year from least(
         (select min(paid_on) from jeeran.payments where building_id = ${b.id}),
         (select min(spent_on) from jeeran.expenses where building_id = ${b.id})))::int as first_year`;
@@ -213,6 +238,8 @@ export async function getTotals(b: Building, year?: number) {
     yearOnly: !!year,
     /** Balance on 1 January of that year; only shown when a year is given. */
     opening: year ? Number(r.opening) : null,
+    /** Credit received by the end of that year but allocated to the next one. */
+    ahead: year ? Number(r.ahead) : 0,
   };
 }
 
@@ -262,15 +289,14 @@ export async function getFlatDetail(b: Building, number: number, upTo: Month) {
     ? d.rates.filter((r) => r.fee_type_id === fee.id).map((r) => ({ amount: Number(r.amount), unit: r.unit, effectiveFrom: monthFromDate(iso(r.effective_from)) }))
     : [];
   // Next year is shown too, so payments made ahead land on their months.
-  // Its ledger is for display only: unpaid and credit stay as of upTo.
   const nextYear = yearOf(upTo) + 1;
-  const ahead = flatLedger(d, f.id, b.duesStart, month(nextYear, 12));
   for (let y = nextYear; y >= firstYear; y--) {
     const months: YearHistory["months"] = [];
     let due = 0;
     let paid = 0;
     if (y >= yearOf(b.duesStart)) {
-      const states = y > yearOf(upTo) ? ahead.states : l.states;
+      // Later months of this year only show once they are paid.
+      const states = y > yearOf(upTo) ? l.states : l.states.filter((s) => s.month <= upTo || s.paidCents > 0);
       for (let m = month(y, 1); m <= month(y, 12); m++) {
         const s = states.filter((x) => x.month === m);
         const md = s.reduce((a, x) => a + x.dueCents, 0) / 100;
@@ -311,11 +337,71 @@ export async function getFlatDetail(b: Building, number: number, upTo: Month) {
     unpaid: l.unpaid,
     credit: l.credit,
     paidThrough: l.paidThrough,
+    allocation: creditPlan(d, f.id, b.duesStart, upTo),
     owner: owner ? person(owner) : null,
     tenants: d.tenants.filter((t) => t.flat_id === f.id).map(person),
     years,
     labels: new Map(labels.map((r) => [Number(r.year), String(r.label)])),
   };
+}
+
+export type CreditPlan = {
+  feeId: string;
+  /** Credit to spread, counting what is already allocated to later months. */
+  creditCents: number;
+  /** Later months that can take credit, and how much each one needs. */
+  options: CreditMonth[];
+  allocated: CreditMonth[];
+};
+
+/**
+ * The credit a flat can allocate to later months. Months up to `upTo` are left
+ * out: credit settles those by itself. Null when there is nothing to allocate.
+ */
+function creditPlan(d: Loaded, flatId: string, duesStart: Month, upTo: Month): CreditPlan | null {
+  for (const fee of d.feeTypes) {
+    const { list, paid, pinned, coveredThrough } = feeInputs(d, flatId, fee, duesStart, horizon(upTo));
+    const allocated = pinned.filter((p) => p.month > upTo);
+    const back = allocated.reduce((s, p) => s + p.cents, 0);
+    const a = allocate(list, paid + back, { pinned: pinned.filter((p) => p.month <= upTo), upTo, coveredThrough });
+    const options = a.months
+      .filter((m) => m.month > upTo && m.paidCents < m.dueCents)
+      .map((m) => ({ month: m.month, cents: m.dueCents - m.paidCents }));
+    if (a.creditCents > 0 && (options.length || allocated.length)) return { feeId: fee.id, creditCents: a.creditCents, options, allocated };
+  }
+  return null;
+}
+
+export async function getCreditPlan(b: Building, flatId: string, upTo: Month) {
+  return creditPlan(await loadLedger(b.id), flatId, b.duesStart, upTo);
+}
+
+export type FlatMonth = { paid: number; owed: number; charged: boolean };
+export type FlatYear = { id: string; number: number; floorLevel: number; status: Status | null; months: FlatMonth[] };
+
+/**
+ * Every flat against the 12 months of a year: what is paid for each month and
+ * what is still owed on it. Uncharged before dues were tracked.
+ */
+export async function getYearGrid(b: Building, year: number, upTo: Month): Promise<FlatYear[]> {
+  const d = await loadLedger(b.id);
+  return d.flats.map((f) => {
+    const l = flatLedger(d, f.id, b.duesStart, upTo);
+    return {
+      id: f.id,
+      number: f.number,
+      floorLevel: f.level,
+      status: statusAt(l.statuses, upTo),
+      months: Array.from({ length: 12 }, (_, i) => {
+        const s = l.states.filter((x) => x.month === month(year, i + 1));
+        return {
+          paid: fromCents(s.reduce((a, x) => a + x.paidCents, 0)),
+          owed: fromCents(s.filter((x) => x.owed).reduce((a, x) => a + x.dueCents - x.paidCents, 0)),
+          charged: s.length > 0,
+        };
+      }),
+    };
+  });
 }
 
 export async function getExpenses(b: Building, year: number) {
@@ -393,19 +479,10 @@ export async function getRecordContext(b: Building, flatNumber: number, feeTypeI
   if (!f || !fee) return null;
   // A payment may reach into next year only if this fee allows it.
   const endOfYear = month(yearOf(upTo) + (fee.allow_prepay_next_year ? 1 : 0), 12);
-  const statuses: StatusChange[] = d.statuses
-    .filter((s) => s.flat_id === f.id)
-    .map((s) => ({ status: s.status as Status, from: monthFromDate(iso(s.valid_from)) }));
-  const rates: Rate[] = d.rates
-    .filter((r) => r.fee_type_id === fee.id)
-    .map((r) => ({ amount: Number(r.amount), unit: r.unit, effectiveFrom: monthFromDate(iso(r.effective_from)) }));
-  const override = (d.overrides.find((o) => o.flat_id === f.id && o.fee_type_id === fee.id)?.rule ?? null) as Override;
   // Months after `upTo` are charged as if the flat keeps today's status, so prepaying shows real shares.
-  const list = charges({ rates, statuses, payingStatuses: parseArray(fee.paying_statuses), override, from: b.duesStart, to: endOfYear });
-  const paid = d.payments
-    .filter((p) => p.flat_id === f.id && p.fee_type_id === fee.id && monthFromDate(iso(p.paid_on)) >= b.duesStart)
-    .reduce((s, p) => s + toCents(p.amount), 0);
-  const a = allocate(list, paid);
+  // Credit nobody allocated pays the next months as they fall due, so those show as paid here.
+  const { list, paid, pinned } = feeInputs(d, f.id, fee, b.duesStart, horizon(upTo));
+  const a = allocate(list, paid, { pinned });
   const months: PayMonth[] = [];
   for (let m = b.duesStart; m <= endOfYear; m++) {
     const s = a.months.find((x) => x.month === m);
@@ -448,12 +525,14 @@ export type PaymentRow = {
   coversTo: Month | null;
   payer: string | null;
   source: string;
+  /** Set when this is credit allocated to its month: the day the money was received. */
+  creditPaidOn: string | null;
   project: { ar: string; en: string } | null;
 };
 
 export async function getPaymentRows(b: Building, year: number): Promise<PaymentRow[]> {
   const rows = await sql`
-    select p.id, p.paid_on, p.amount, p.method, p.note, p.fee_type_id, p.covers_from, p.covers_to, p.source, f.number, c.name as payer,
+    select p.id, p.paid_on, p.amount, p.method, p.note, p.fee_type_id, p.covers_from, p.covers_to, p.credit_paid_on, p.source, f.number, c.name as payer,
       case when ft.kind = 'one_off' then ft.name_ar end as project_ar, case when ft.kind = 'one_off' then ft.name_en end as project_en
     from jeeran.payments p left join jeeran.flats f on f.id = p.flat_id left join jeeran.contacts c on c.id = p.payer_contact_id
       left join jeeran.fee_types ft on ft.id = p.fee_type_id
@@ -473,6 +552,7 @@ export async function getPaymentRows(b: Building, year: number): Promise<Payment
     coversTo: r.covers_to ? monthFromDate(iso(r.covers_to)) : null,
     payer: r.payer ?? null,
     source: r.source,
+    creditPaidOn: r.credit_paid_on ? iso(r.credit_paid_on) : null,
     project: r.project_ar ? { ar: r.project_ar, en: r.project_en } : null,
   }));
 }

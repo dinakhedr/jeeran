@@ -29,7 +29,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const stat = (label: string, value: number, color: string, grow = 1) => (
     <div className="flex min-w-0 flex-col gap-1 rounded-2xl bg-white px-2.5 py-3" style={{ flex: grow }}>
       <span className="truncate text-12 text-muted">{label}</span>
-      <Money value={value} currency={t.currency} className={`text-19 font-bold ${color}`} currencyClassName={`text-12 font-semibold ${color}`} />
+      <Money value={value} currency={t.currency} className={`text-17 font-bold ${color}`} currencyClassName={`text-12 font-semibold ${color}`} />
     </div>
   );
 

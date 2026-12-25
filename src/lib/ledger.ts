@@ -7,7 +7,8 @@
  *  - a quarterly or yearly rate is split into equal monthly shares;
  *  - a flat owes a month if its status on the 1st is a paying status
  *    (or it has an "always" override, and never with "exempt");
- *  - payments settle the oldest unpaid month first; the rest is credit.
+ *  - payments settle the oldest unpaid month first; the rest is credit;
+ *  - credit the treasurer allocates to a month counts in that month only.
  */
 
 export type Month = number;
@@ -107,14 +108,36 @@ export type Allocation = {
   paidThrough: Month | null; // last month with everything up to it settled
 };
 
-/** Settle charges oldest first with the total paid. */
-export function allocate(chargeList: Charge[], paidCents: number): Allocation {
+export type AllocateOptions = {
+  /** Credit the treasurer allocated to a month: it settles that month only. */
+  pinned?: { month: Month; cents: number }[];
+  /** Stop filling here: money left after this month stays credit. No limit when left out. */
+  upTo?: Month;
+  /** Months after `upTo` that ordinary payments were recorded for are filled too. */
+  coveredThrough?: Month | null;
+};
+
+/**
+ * Settle charges with the total paid. Allocated credit goes to its own months
+ * first, then the rest settles the oldest unpaid month first.
+ */
+export function allocate(chargeList: Charge[], paidCents: number, opts: AllocateOptions = {}): Allocation {
+  const months: MonthState[] = [...chargeList]
+    .sort((a, b) => a.month - b.month)
+    .map((c) => ({ month: c.month, dueCents: c.cents, paidCents: 0 }));
   let pool = paidCents;
-  const months: MonthState[] = [];
-  for (const c of [...chargeList].sort((a, b) => a.month - b.month)) {
-    const take = Math.min(pool, c.cents);
+  for (const p of opts.pinned ?? []) {
+    const m = months.find((x) => x.month === p.month);
+    const take = m ? Math.min(p.cents, m.dueCents - m.paidCents) : 0;
+    if (m) m.paidCents += take;
+    pool += p.cents - take; // more than the month needs, or a month no longer charged
+  }
+  const last = opts.upTo === undefined ? Infinity : Math.max(opts.upTo, opts.coveredThrough ?? opts.upTo);
+  for (const m of months) {
+    if (m.month > last) break;
+    const take = Math.min(pool, m.dueCents - m.paidCents);
     pool -= take;
-    months.push({ month: c.month, dueCents: c.cents, paidCents: take });
+    m.paidCents += take;
   }
   const unpaidCents = months.reduce((s, x) => s + x.dueCents - x.paidCents, 0);
   let paidThrough: Month | null = null;
@@ -123,6 +146,38 @@ export function allocate(chargeList: Charge[], paidCents: number): Allocation {
     paidThrough = x.month;
   }
   return { months, unpaidCents, creditCents: pool, paidThrough };
+}
+
+export type CreditMonth = { month: Month; cents: number };
+
+/**
+ * How much of the credit each chosen month takes, oldest month first. The last
+ * month may take part of its dues. Null when a month can't take credit, or
+ * the credit runs out before it.
+ */
+export function spreadCredit(options: CreditMonth[], creditCents: number, chosen: Month[]): CreditMonth[] | null {
+  let left = creditCents;
+  const out: CreditMonth[] = [];
+  for (const m of [...new Set(chosen)].sort((a, b) => a - b)) {
+    const o = options.find((x) => x.month === m);
+    const cents = o ? Math.min(o.cents, left) : 0;
+    if (cents <= 0) return null;
+    left -= cents;
+    out.push({ month: m, cents });
+  }
+  return out;
+}
+
+/** The oldest months the credit reaches: what the allocate screen starts with. */
+export function suggestCredit(options: CreditMonth[], creditCents: number): Month[] {
+  const out: Month[] = [];
+  let left = creditCents;
+  for (const o of [...options].sort((a, b) => a.month - b.month)) {
+    if (left <= 0) break;
+    left -= o.cents;
+    out.push(o.month);
+  }
+  return out;
 }
 
 export type PayMonthLike = { month: Month; dueCents: number; paidCents: number; charged: boolean };
