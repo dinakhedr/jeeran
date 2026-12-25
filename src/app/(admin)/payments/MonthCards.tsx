@@ -10,7 +10,7 @@ export type MonthCard = {
   title: string;
   total: number;
   paidText: string;
-  /** settled: everyone paid (green). owing: someone has not (red). plain: a future month, or no dues tracked (white). */
+  /** settled: everyone paid (green). owing: someone has not (white, with the count in red). plain: a future month, or no dues tracked (white). */
   state: "settled" | "owing" | "plain";
   stateText: string | null;
   current: boolean;
@@ -19,7 +19,7 @@ export type MonthCard = {
 
 const look = {
   settled: { card: "bg-green-badge border-green-badge", note: "text-green-ink" },
-  owing: { card: "bg-red-soft border-red-soft", note: "text-red-ink" },
+  owing: { card: "bg-white border-white", note: "text-red-ink" },
   plain: { card: "bg-white border-white", note: "text-muted" },
 };
 
