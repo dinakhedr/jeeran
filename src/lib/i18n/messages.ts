@@ -530,7 +530,7 @@ export const ar: Messages = {
   fromSheet: "من الشيت",
   coversRange: (a: string, b: string) => (a === b ? a : `${a} إلى ${b}`),
   monthsPaid: "مدفوع",
-  pickMonthsHint: "اضغط على آخر شهر تغطيه الدفعة",
+  pickMonthsHint: "اضغطي على آخر شهر تغطيه الدفعة",
   errors: {
     flat: "اختر الشقة",
     amount: "اكتب مبلغًا أكبر من صفر",
@@ -566,7 +566,7 @@ export const ar: Messages = {
   paymentDay: "يوم الدفع",
   lastDayOfMonth: "آخر يوم في كل شهر",
   dayOfMonth: (n: number) => `يوم ${n} من كل شهر`,
-  tapMonth: "اضغط على شهر لتحديد أسابيعه أو تسجيله مدفوعًا",
+  tapMonth: "اضغطي على شهر لتحديد أسابيعه أو تسجيله مدفوعًا",
   weeksN: (n: number) => `${n} أسابيع`,
   markAsPaid: "تسجيل كمدفوع",
   undo: "تراجع",
