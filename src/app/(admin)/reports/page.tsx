@@ -6,7 +6,7 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { YearTabs } from "@/components/YearTabs";
 import { currentBuilding } from "@/lib/building";
 import { currentMonth, getTotals, getYearRange } from "@/lib/data";
-import { amount } from "@/lib/format";
+import { amount, money } from "@/lib/format";
 import { getI18n } from "@/lib/i18n";
 import { monthNumber, yearOf } from "@/lib/ledger";
 import { getYearReport } from "@/lib/report-data";
@@ -45,6 +45,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
           </div>
         ))}
       </div>
+      {r.ahead > 0.004 && <p className="m-0 truncate px-1 text-13 text-muted">{t.receivedAhead(money(r.ahead, t, locale), year + 1)}</p>}
 
       <section className={card}>
         <h2 className="m-0 pb-1.5 text-16 font-bold text-indigo">{t.byFund}</h2>

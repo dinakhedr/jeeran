@@ -2,7 +2,7 @@ import { Money } from "@/components/Money";
 import { money } from "@/lib/format";
 import type { Messages } from "@/lib/i18n/messages";
 
-type Totals = { balance: number; collected: number; spent: number; period: number | null; yearOnly: boolean; opening: number | null };
+type Totals = { balance: number; collected: number; spent: number; period: number | null; yearOnly: boolean; opening: number | null; ahead: number };
 
 /** The building balance, with everything collected and spent so far under it. */
 export function BalanceCard({ totals, label, t, locale }: { totals: Totals; label: string; t: Messages; locale: "ar" | "en" }) {
@@ -15,6 +15,9 @@ export function BalanceCard({ totals, label, t, locale }: { totals: Totals; labe
         )}
       </div>
       <span className="text-38 font-bold text-amber">{money(totals.balance, t, locale)}</span>
+      {totals.ahead > 0.004 && totals.period !== null && (
+        <span className="truncate text-12 text-lilac-2">{t.includesAhead(money(totals.ahead, t, locale), totals.period + 1)}</span>
+      )}
       <div className={`mt-1 grid gap-2.5 border-t border-white/15 pt-2.5 ${totals.opening !== null ? "grid-cols-3" : "grid-cols-2"}`}>
         {[
           ...(totals.opening !== null ? [{ label: t.yearOpening, value: totals.opening, cls: "text-white" }] : []),

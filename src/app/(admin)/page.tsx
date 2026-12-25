@@ -9,7 +9,7 @@ import { currentBuilding } from "@/lib/building";
 import { currentMonth, getOverview, getPendingClaims, getTotals } from "@/lib/data";
 import { money, monthLabel, reminderHref } from "@/lib/format";
 import { getI18n } from "@/lib/i18n";
-import { monthFromDate, monthNumber, yearOf, type Month } from "@/lib/ledger";
+import { month, monthFromDate, monthNumber, yearOf, type Month } from "@/lib/ledger";
 
 const param = (m: Month) => `${yearOf(m)}-${String(monthNumber(m)).padStart(2, "0")}`;
 
@@ -19,7 +19,9 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const now = currentMonth();
   const { m } = await searchParams;
   let view = typeof m === "string" && /^\d{4}-\d{2}$/.test(m) ? monthFromDate(`${m}-01`) : now;
-  if (view > now) view = now;
+  // Up to the end of next year, the same reach as Payments and flat history.
+  const last = month(yearOf(now) + 1, 12);
+  if (view > last) view = last;
   const [o, claims, totals] = await Promise.all([getOverview(building, view, now), getPendingClaims(building), getTotals(building, yearOf(now))]);
   const name = locale === "ar" ? building.nameAr : building.nameEn;
   const floor = (f: { floorAr: string; floorEn: string }) => (locale === "ar" ? f.floorAr : f.floorEn);
@@ -27,7 +29,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const stat = (label: string, value: number, color: string, grow = 1) => (
     <div className="flex min-w-0 flex-col gap-1 rounded-2xl bg-white px-2.5 py-3" style={{ flex: grow }}>
       <span className="truncate text-12 text-muted">{label}</span>
-      <Money value={value} currency={t.currency} className={`text-19 font-bold ${color}`} currencyClassName={`text-12 font-semibold ${color}`} />
+      <Money value={value} currency={t.currency} className={`text-17 font-bold ${color}`} currencyClassName={`text-12 font-semibold ${color}`} />
     </div>
   );
 
@@ -56,7 +58,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
           <ChevronBack color="#2B2D6E" />
         </Link>
         <span className="text-16 font-bold text-indigo">{monthLabel(view, t)}</span>
-        {view < now ? (
+        {view < last ? (
           <Link href={`/?m=${param(view + 1)}`} aria-label={t.nextMonth} className="flex h-10 w-11 items-center justify-center rounded-[10px] bg-lilac">
             <ChevronForward color="#2B2D6E" />
           </Link>

@@ -4,9 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { currentBuilding } from "@/lib/building";
-import { currentMonth, FEE_COLORS, todayCairo } from "@/lib/data";
+import { currentMonth, FEE_COLORS, getCreditPlan, todayCairo } from "@/lib/data";
 import { sql } from "@/lib/db";
-import { monthToDate, month, yearOf } from "@/lib/ledger";
+import { monthFromDate, monthToDate, month, spreadCredit, toCents, yearOf } from "@/lib/ledger";
 import { oneOf, parseAmount, parseDate, parseId, parseInt, parseMonth, parseText, payDate } from "@/lib/validate";
 
 export type FormState = { error?: string } | undefined;
@@ -67,10 +67,89 @@ export async function recordPayment(_: FormState, form: FormData): Promise<FormS
 export async function deletePayment(form: FormData) {
   const b = await context();
   const id = parseId(form.get("id"));
-  if (id) await sql`delete from jeeran.payments where id = ${id} and building_id = ${b.id} and source in ('app', 'resident')`;
+  if (id) await sql`delete from jeeran.payments where id = ${id} and building_id = ${b.id} and source in ('app', 'resident') and credit_paid_on is null`;
   done();
   const back = String(form.get("back") ?? "");
   redirect(/^\/(?![\/\\])/.test(back) ? back : "/payments");
+}
+
+/**
+ * Allocate a flat's credit to exactly these later months ("2027-01", ...).
+ * Each month gets its own payment row dated in that month, and the credit
+ * shrinks by the same amount, so the building's total never changes. Months
+ * left out go back to credit, on the day the money was received.
+ */
+export async function allocateCredit(flatNumber: number, chosen: string[]): Promise<{ error?: string }> {
+  const b = await context();
+  const number = parseInt(String(flatNumber), 1, 9999);
+  const dates = Array.isArray(chosen) && chosen.length <= 24 ? chosen.map((m) => parseMonth(m)) : [null];
+  if (!number || dates.some((d) => d === null)) return { error: "invalid" };
+  const now = currentMonth();
+
+  const ok = await sql.begin(async (tx) => {
+    // One change at a time per flat.
+    const [flat] = await tx`select id from jeeran.flats where building_id = ${b.id} and number = ${number} for update`;
+    const plan = flat && (await getCreditPlan(b, flat.id, now));
+    if (!plan) return false;
+    const spread = spreadCredit(plan.options, plan.creditCents, dates.map((d) => monthFromDate(d!)));
+    if (!spread) return false;
+
+    // First put everything allocated to later months back as credit.
+    const back = await tx`
+      select id, amount, credit_paid_on from jeeran.payments
+      where flat_id = ${flat.id} and fee_type_id = ${plan.feeId} and status = 'confirmed'
+        and credit_paid_on is not null and paid_on > ${monthToDate(now)}::date
+      order by paid_on for update`;
+    for (const r of back) {
+      const merged = await tx`
+        update jeeran.payments set amount = amount + ${r.amount}
+        where id = (
+          select c.id from jeeran.payments c join jeeran.payments r on r.id = ${r.id}
+          where c.flat_id = r.flat_id and c.fee_type_id = r.fee_type_id and c.status = r.status
+            and c.credit_paid_on is null and c.covers_from is null and c.covers_to is null and c.paid_on = r.credit_paid_on
+            and c.method = r.method and c.source = r.source and c.payer_contact_id is not distinct from r.payer_contact_id
+            and c.claimed_by is not distinct from r.claimed_by
+            and c.note is not distinct from r.note and c.reference is not distinct from r.reference
+          limit 1)`;
+      if (merged.count) await tx`delete from jeeran.payments where id = ${r.id}`;
+      else await tx`update jeeran.payments set paid_on = credit_paid_on, covers_from = null, covers_to = null, credit_paid_on = null where id = ${r.id}`;
+    }
+
+    // Then take each month's share from the payments holding the credit:
+    // those recorded without months first, newest first.
+    const rows = await tx`
+      select id, amount from jeeran.payments
+      where flat_id = ${flat.id} and fee_type_id = ${plan.feeId} and status = 'confirmed'
+        and credit_paid_on is null and paid_on >= ${monthToDate(b.duesStart)}::date
+      order by covers_to is null desc, paid_on desc, created_at desc for update`;
+    const sources = rows.map((r) => ({ id: r.id as string, had: toCents(r.amount), left: toCents(r.amount) }));
+    const money = (cents: number) => (cents / 100).toFixed(2);
+    for (const s of spread) {
+      let need = s.cents;
+      for (const src of sources) {
+        const take = Math.min(need, src.left);
+        if (take <= 0) continue;
+        await tx`
+          insert into jeeran.payments (building_id, flat_id, fee_type_id, paid_on, amount, method, status, covers_from, covers_to,
+                                       payer_contact_id, reference, note, source, created_at, claimed_by, credit_paid_on)
+          select building_id, flat_id, fee_type_id, ${monthToDate(s.month)}, ${money(take)}, method, status, ${monthToDate(s.month)}, ${monthToDate(s.month)},
+                 payer_contact_id, reference, note, source, created_at, claimed_by, paid_on
+          from jeeran.payments where id = ${src.id}`;
+        src.left -= take;
+        need -= take;
+      }
+      if (need > 0) throw new Error("credit does not match its payments");
+    }
+    for (const src of sources) {
+      if (src.left === src.had) continue;
+      if (src.left === 0) await tx`delete from jeeran.payments where id = ${src.id}`;
+      else await tx`update jeeran.payments set amount = ${money(src.left)} where id = ${src.id}`;
+    }
+    return true;
+  });
+  if (!ok) return { error: "invalid" };
+  done();
+  return {};
 }
 
 /** An "I've paid" from a resident: confirming counts it; rejecting keeps it out of the accounts. */

@@ -13,6 +13,7 @@ export type YearReport = {
   collected: number;
   spent: number;
   adjustments: number;
+  ahead: number; // received by year end as credit, counted in the next year
   funds: { id: string | null; nameAr: string; nameEn: string; project: boolean; collected: number; spent: number }[];
   months: { month: Month; collected: number; spent: number }[];
   categories: { nameAr: string; nameEn: string; amount: number }[];
@@ -22,7 +23,7 @@ export type YearReport = {
 export async function getYearReport(b: Building, year: number): Promise<YearReport> {
   const from = `${year}-01-01`;
   const to = `${year + 1}-01-01`;
-  const [[before], funds, pays, exps, adj, cats] = await Promise.all([
+  const [[before], funds, pays, exps, adj, cats, [later]] = await Promise.all([
     sql`select
           (select opening_balance from jeeran.buildings where id = ${b.id})
           + coalesce((select sum(amount) from jeeran.payments where building_id = ${b.id} and status = 'confirmed' and paid_on < ${from}::date), 0)
@@ -37,6 +38,8 @@ export async function getYearReport(b: Building, year: number): Promise<YearRepo
     sql`select coalesce(sum(amount), 0) as total from jeeran.balance_adjustments
         where building_id = ${b.id} and made_on >= ${from}::date and made_on < ${to}::date`,
     sql`select id, name_ar, name_en from jeeran.expense_categories where building_id = ${b.id}`,
+    sql`select coalesce(sum(amount), 0) as total from jeeran.payments
+        where building_id = ${b.id} and status = 'confirmed' and credit_paid_on < ${to}::date and paid_on >= ${to}::date`,
   ]);
 
   // Money with no fund belongs to the first regular fund, as on the Fees screen.
@@ -80,6 +83,7 @@ export async function getYearReport(b: Building, year: number): Promise<YearRepo
     collected,
     spent,
     adjustments,
+    ahead: r2(Number(later.total)),
     funds: fundRows.filter((f) => !f.project || f.collected || f.spent),
     months,
     categories,
