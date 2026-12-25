@@ -9,6 +9,7 @@ import { currentBuilding } from "@/lib/building";
 import { currentMonth, getFlatDetail, type Person, type YearHistory } from "@/lib/data";
 import { amount, monthLabel, reminderHref, telHref, whatsappHref } from "@/lib/format";
 import { getI18n } from "@/lib/i18n";
+import { AllocateCredit } from "./AllocateCredit";
 import type { Messages } from "@/lib/i18n/messages";
 import { monthFromDate, monthNumber, yearOf } from "@/lib/ledger";
 
@@ -105,6 +106,17 @@ export default async function FlatPage({ params, searchParams }: PageProps<"/fla
         </div>
       </div>
 
+      {flat.allocation && (
+        <AllocateCredit
+          // A new plan (after saving, or a new payment) starts closed again.
+          key={JSON.stringify(flat.allocation)}
+          locale={locale}
+          flat={flat.number}
+          creditCents={flat.allocation.creditCents}
+          options={flat.allocation.options}
+          allocated={flat.allocation.allocated}
+        />
+      )}
       {saved === "payment" && <SavedNotice text={t.paymentSaved} />}
       <div className="flex gap-2">
         <Link

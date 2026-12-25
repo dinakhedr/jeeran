@@ -11,7 +11,8 @@ import { currentBuilding } from "@/lib/building";
 import { currentMonth, getExpenseYear, getYearRange } from "@/lib/data";
 import { amount, money } from "@/lib/format";
 import { getI18n } from "@/lib/i18n";
-import { month, monthNumber } from "@/lib/ledger";
+import { month } from "@/lib/ledger";
+import { ByMonth } from "./ByMonth";
 import { RecurringTracker } from "./RecurringTracker";
 
 export default async function ExpensesPage({ searchParams }: PageProps<"/expenses">) {
@@ -154,18 +155,19 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
 
       <section className={`${card} gap-2.5`}>
         <h2 className="m-0 text-16 font-bold text-indigo">{t.byMonth}</h2>
-        <div className="grid grid-cols-4 gap-1.5">
-          {Array.from({ length: 12 }, (_, i) => {
-            const m = month(year, i + 1);
-            const sum = expenses.filter((e) => e.month === m).reduce((s, e) => s + e.amount, 0);
-            return (
-              <div key={m} className={`flex h-[50px] flex-col items-center justify-center rounded-xl ${sum > 0 ? "bg-lilac text-indigo" : "bg-past-soft text-faint"}`}>
-                <span className="text-13 font-bold">{t.monthsShort[monthNumber(m) - 1].slice(0, locale === "en" ? 3 : 10)}</span>
-                <span className="text-12 font-semibold">{sum > 0 ? amount(sum) : "—"}</span>
-              </div>
-            );
-          })}
-        </div>
+        <ByMonth
+          locale={locale}
+          year={year}
+          firstMonth={month(year, 1)}
+          items={expenses.map((e) => ({
+            id: e.id,
+            month: e.month,
+            description: e.description,
+            spentOn: e.spentOn,
+            amount: e.amount,
+            category: (locale === "ar" ? e.categoryAr : e.categoryEn) ?? null,
+          }))}
+        />
       </section>
     </>
   );

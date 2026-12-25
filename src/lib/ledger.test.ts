@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allocate, charges, lastOwedMonth, month, monthlyShareCents, openMonths, selectedCents, toggleThrough, type Rate } from "./ledger";
+import { allocate, charges, lastOwedMonth, month, monthlyShareCents, openMonths, selectedCents, spreadCredit, suggestCredit, toggleThrough, type Rate } from "./ledger";
 
 const rates: Rate[] = [
   { amount: 100, unit: "quarter", effectiveFrom: month(2025, 1) },
@@ -102,5 +102,50 @@ describe("lastOwedMonth", () => {
   });
   it("a long grace reaches back more than one month", () => {
     expect(lastOwedMonth("2027-02-10", 1, 45)).toBe(month(2026, 12));
+  });
+});
+
+describe("allocated credit", () => {
+  // Three months of 2026 at 33.33/33.33/33.34, then 2027 at 50.
+  const list = [
+    { month: month(2026, 10), cents: 3333 },
+    { month: month(2026, 11), cents: 3333 },
+    { month: month(2026, 12), cents: 3334 },
+    ...[1, 2, 3, 4, 5].map((m) => ({ month: month(2027, m), cents: 5000 })),
+  ];
+  const upTo = month(2026, 12);
+
+  it("keeps extra money as credit instead of filling later months", () => {
+    const a = allocate(list, 30000, { upTo });
+    expect(a.creditCents).toBe(20000);
+    expect(a.paidThrough).toBe(upTo);
+  });
+  it("puts allocated credit on its month and moves paid through on", () => {
+    const a = allocate(list, 10000, { upTo, pinned: [1, 2, 3, 4].map((m) => ({ month: month(2027, m), cents: 5000 })) });
+    expect(a.creditCents).toBe(0);
+    expect(a.paidThrough).toBe(month(2027, 4));
+  });
+  it("leaves a gap when a month is skipped", () => {
+    const a = allocate(list, 10000, { upTo, pinned: [{ month: month(2027, 3), cents: 5000 }] });
+    expect(a.paidThrough).toBe(upTo);
+    expect(a.months.find((m) => m.month === month(2027, 3))?.paidCents).toBe(5000);
+  });
+  it("gives back credit from a month that no longer needs it", () => {
+    const a = allocate(list, 10000, { upTo, pinned: [{ month: month(2028, 1), cents: 5000 }] });
+    expect(a.creditCents).toBe(5000);
+  });
+  it("fills later months that a payment was recorded for", () => {
+    const a = allocate(list, 20000, { upTo, coveredThrough: month(2027, 1) });
+    expect(a.creditCents).toBe(5000);
+    expect(a.paidThrough).toBe(month(2027, 1));
+  });
+  it("spreads oldest first, with a part month at the end", () => {
+    const options = list.slice(3);
+    expect(suggestCredit(options, 12000)).toEqual([1, 2, 3].map((m) => month(2027, m)));
+    expect(spreadCredit(options, 12000, [month(2027, 5), month(2027, 1), month(2027, 2)])?.map((x) => x.cents)).toEqual([5000, 5000, 2000]);
+  });
+  it("refuses a month without dues, or more months than the credit reaches", () => {
+    expect(spreadCredit(list.slice(3), 20000, [month(2026, 12)])).toBeNull();
+    expect(spreadCredit(list.slice(3), 5000, [month(2027, 1), month(2027, 2)])).toBeNull();
   });
 });
